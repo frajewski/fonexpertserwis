@@ -81,7 +81,9 @@ service cloud.firestore {
       // ta kolekcja zawiera dane osobowe (imiona, telefony, emaile)
       // wszystkich kont, a panel webowy nie potrzebuje jej wcale (dane
       // klienta widoczne w panelu są zapisane bezpośrednio w repairs).
-      allow read: if isSignedIn() && !isAnonymous();
+      // POPRAWKA (test A4-02/A4-03): kolekcja zawiera dane osobowe wszystkich kont,
+      // więc czyta ją tylko personel; użytkownik może odczytać wyłącznie własny profil.
+      allow read: if isStaff() || isOwner(userId);
 
       allow create: if (
                       // Samorejestracja: użytkownik zapisuje WŁASNY profil pod
@@ -209,8 +211,10 @@ service cloud.firestore {
     match /bookingRequests/{bookingId} {
       allow read: if isStaff() || isOwner(resource.data.customerId);
 
-      allow create: if isSignedIn()
-                    && request.resource.data.customerId == request.auth.uid;
+      // POPRAWKA (test A1-17): zgłoszenia tworzy wyłącznie funkcja createBookingRequestWeb
+      // (Admin SDK, biała lista pól). Bezpośredni zapis z klienta pozwalał ustawić
+      // dowolny status i pola, omijając walidację.
+      allow create: if false;
 
       allow update: if isStaff();
 

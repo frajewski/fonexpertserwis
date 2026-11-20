@@ -45,13 +45,15 @@ service firebase.storage {
     }
 
     match /repairs/{repairId}/{fileName} {
-      allow read: if isSignedIn();
+      // POPRAWKA (testy A3-01/03/09/10): odczyt i listowanie tylko dla personelu
+      allow read: if isStaff();
       allow write: if isStaff() && isValidImage();
       allow delete: if isStaff();
     }
 
     match /trade/{phoneId}/{fileName} {
-      allow read: if isSignedIn();
+      // POPRAWKA (testy A3-01/03/09/10): odczyt i listowanie tylko dla personelu
+      allow read: if isStaff();
       allow write: if isStaff() && isValidImage();
       allow delete: if isStaff();
     }
