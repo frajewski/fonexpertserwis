@@ -14,6 +14,7 @@ const ContactPage = lazy(() => import('./pages/ContactPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const RulesPage = lazy(() => import('./pages/RulesPage'));
 const RegulaminPage = lazy(() => import('./pages/RegulaminPage'));
+const QuotePage = lazy(() => import('./pages/QuotePage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const B2bCatalogPage = lazy(() => import('./pages/B2bCatalogPage'));
 
@@ -46,6 +47,7 @@ export default function App() {
       <Route path="/polityka-prywatnosci" element={withLayout(<PrivacyPage />)} />
       <Route path="/zasady-rezerwacji" element={withLayout(<RulesPage />)} />
       <Route path="/regulamin" element={withLayout(<RegulaminPage />)} />
+      <Route path="/wycena/:token" element={withLayout(<QuotePage />)} />
       <Route path="*" element={withLayout(<NotFoundPage />)} />
     </Routes>
   );

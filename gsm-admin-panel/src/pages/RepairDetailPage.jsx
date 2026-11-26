@@ -1,5 +1,5 @@
 import PartOptions from '../components/PartOptions';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import useStore from '../store/useStore';
 import STATUS, { statusList, statusIcons, terminalStatuses } from '../constants/statuses';
@@ -59,8 +59,20 @@ export default function RepairDetailPage() {
   const customer = repair ? getUserById(repair.customerId) : null;
   const shopSettings = useSettings();
 
+  // Kilka urządzeń w jednym zleceniu (25/2026-1, -2…): pozostałe pozycje grupy
+  const getRepairGroup = useStore((s) => s.getRepairGroup);
+  const [group, setGroup] = useState([]);
+  const groupKey = repair?.groupId ? `${repair.groupId}:${repair.status}:${repair.serviceCost}:${repair.partsCost}` : '';
+  useEffect(() => {
+    let off = false;
+    if (!repair?.groupId) { setGroup([]); return undefined; }
+    getRepairGroup(repair.groupId).then((g) => { if (!off) setGroup(g); }).catch(() => {});
+    return () => { off = true; };
+  }, [groupKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inGroup = group.length > 1;
+
   const handlePrint = () => {
-    printRepairConfirmation(repair, customer, shopSettings);
+    printRepairConfirmation(repair, customer, shopSettings, inGroup ? group : null);
   };
 
   // Dla klientów, którzy nie zakładają konta (nie mają dostępu do apki/portalu),
@@ -616,6 +628,21 @@ export default function RepairDetailPage() {
             {!customer && isStaff && (
               <AssignCustomer repair={repair} onAssign={(customerId) => updateRepair(id, { customerId })} />
             )}
+            {inGroup && (
+              <div className="rd-group">
+                <div className="rd-group-title">Zlecenie {repair.groupNumber} · {group.length} urządzenia tego klienta</div>
+                <div className="rd-group-list">
+                  {group.map((g) => (
+                    <button key={g.id} type="button" className={`rd-group-item ${g.id === repair.id ? 'rd-group-item-on' : ''}`}
+                      onClick={() => g.id !== repair.id && navigate(`/zlecenia/${g.id}`)} disabled={g.id === repair.id}>
+                      <span className="rd-group-num">-{g.itemIndex}</span>
+                      <span className="rd-group-name">{g.brand} {g.model}</span>
+                      <span className={statusPillClass(g.status)}>{statusIcons[g.status]} {g.status}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {(() => {
               const t = repair.termsAccepted;
               const when = t?.at ? new Date(t.at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -627,7 +654,7 @@ export default function RepairDetailPage() {
           </div>
 
           {isStaff && customer && (customer.phone || customer.email) && (() => {
-            const templates = messageTemplates(repair, customer.name || 'Kliencie');
+            const templates = messageTemplates(repair, customer.name || 'Kliencie', inGroup ? group : null);
             const currentBody = messageBody || templates.find((t) => t.id === selectedTemplateId)?.body || '';
             const smsUrl = customer.phone ? `sms:${customer.phone}?body=${encodeURIComponent(currentBody)}` : null;
             const mailUrl = customer.email ? `mailto:${customer.email}?subject=${encodeURIComponent('GSM Serwis – aktualizacja zlecenia')}&body=${encodeURIComponent(currentBody)}` : null;
@@ -998,7 +1025,7 @@ export default function RepairDetailPage() {
             <div className="rd-doc-actions">
               <DocumentShareButtons
                 className="rd-btn-ghost"
-                buildHtml={() => buildRepairConfirmationHtml(repair, customer, shopSettings)}
+                buildHtml={() => buildRepairConfirmationHtml(repair, customer, shopSettings, inGroup ? group : null)}
                 fileName={`${safeFileName('FonExpert_Zlecenie', repair.displayNumber || repair.id)}.pdf`}
                 title={`FonExpert — potwierdzenie przyjęcia, zlecenie nr ${repair.displayNumber || repair.id}`}
                 text={`FonExpert — potwierdzenie przyjęcia urządzenia ${repair.brand} ${repair.model}, zlecenie nr ${repair.displayNumber || repair.id}.`}

@@ -284,6 +284,19 @@ exports.pushOnBookingCreated = onDocumentCreated({ document: "bookingRequests/{b
     { type: "booking", bookingId: event.params.bookingId });
 });
 
+// Klient odpowiedział na wycenę rezerwacji (strona /wycena/:token)
+exports.pushOnBookingQuoteAnswered = onDocumentUpdated({ document: "bookingRequests/{bookingId}", region: REGION }, async (event) => {
+  const before = event.data.before.data() || {};
+  const after = event.data.after.data() || {};
+  if (before.status !== "Wycena wysłana" || before.status === after.status) return;
+  const accepted = after.status === "Zaakceptowany";
+  const staff = await getUserIdsByRoles(STAFF_ROLES);
+  await notifyOnce(event, staff, {
+    title: accepted ? `Klient przyjął wycenę ${after.bookingNumber || ""}`.trim() : "Klient zrezygnował z wyceny",
+    body: [deviceLabel(after), after.estimatedPrice ? `${after.estimatedPrice} zł` : "", accepted && after.depositRequired ? "czeka na zadatek" : ""].filter(Boolean).join(" · "),
+  }, { type: "booking", bookingId: event.params.bookingId });
+});
+
 exports.pushOnBuybackCreated = onDocumentCreated({ document: "buybackRequests/{buybackId}", region: REGION }, async (event) => {
   const b = event.data && event.data.data();
   if (!b) return;

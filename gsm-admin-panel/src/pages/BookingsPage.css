@@ -135,3 +135,6 @@
 .bk-photos { display: flex; flex-wrap: wrap; gap: 8px; }
 .bk-photos img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border, #e2e8f0); display: block; }
 .bk-muted { color: var(--text-muted, #64748b); font-size: 13px; }
+
+/* Wycena do akceptacji */
+.bk-hint { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-soft); }

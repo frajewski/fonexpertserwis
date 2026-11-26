@@ -214,6 +214,49 @@ export function createFirestoreDb(db) {
     return { id: docRef.id, ...repairData, displayNumber, trackingToken, trackingUrl, createdAt: nowIso };
   };
 
+  // Kilka urządzeń jednego klienta pod jednym numerem: 25/2026-1, 25/2026-2…
+  // Każde urządzenie to osobny dokument repairs (własny status, cena, gwarancja,
+  // token śledzenia) z polami grupy: groupId, groupNumber („25/2026”),
+  // itemIndex (1…n), itemCount (n). Jedno urządzenie = zwykłe zlecenie bez grupy.
+  const addRepairGroup = async (items, changedBy = null) => {
+    if (!Array.isArray(items) || items.length === 0) throw new Error('Brak urządzeń w zleceniu.');
+    if (items.length === 1) return [await addRepair(items[0], changedBy)];
+
+    const base = await nextDisplayNumber();
+    const groupId = `grp-${generateTrackingToken()}`;
+    const nowIso = new Date().toISOString();
+    const created = [];
+    for (let i = 0; i < items.length; i += 1) {
+      const repairData = items[i];
+      const trackingToken = generateTrackingToken();
+      const trackingUrl = `${WEB_PANEL_URL}/?token=${trackingToken}`;
+      const displayNumber = `${base}-${i + 1}`;
+      const fields = {
+        ...repairData,
+        displayNumber,
+        groupId,
+        groupNumber: base,
+        itemIndex: i + 1,
+        itemCount: items.length,
+        trackingToken,
+        trackingUrl,
+        createdAt: repairData.createdAt || nowIso,
+        statusUpdatedAt: nowIso,
+        createdAtServer: serverTimestamp(),
+        history: [{ date: nowIso, status: repairData.status || STATUS.ACCEPTED, changedBy: changedBy || 'System' }],
+      };
+      const docRef = await addDoc(collection(db, 'repairs'), fields);
+      created.push({ id: docRef.id, ...repairData, displayNumber, groupId, groupNumber: base, itemIndex: i + 1, itemCount: items.length, trackingToken, trackingUrl, createdAt: fields.createdAt });
+    }
+    return created;
+  };
+
+  const getRepairGroup = async (groupId) => {
+    if (!groupId) return [];
+    const snap = await getDocs(query(collection(db, 'repairs'), where('groupId', '==', groupId)));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.itemIndex || 0) - (b.itemIndex || 0));
+  };
+
   const updateRepair = async (id, changes, changedBy = null) => {
     const current = await getRepairById(id);
     if (!current) return null;
@@ -519,7 +562,7 @@ export function createFirestoreDb(db) {
     getUserById, findWalkInByEmail, adminAlreadyExists, addUser, getCustomers, getWorkers,
     getAllUsers, subscribeToUsers, updateUserRole, updateUser, deleteUser, addWalkInCustomer, mergeWalkInIntoFirebaseAccount,
     // repairs
-    getRepairById, getRepairsByCustomer, addRepair, updateRepair, deleteRepair,
+    getRepairById, getRepairsByCustomer, addRepair, addRepairGroup, getRepairGroup, updateRepair, deleteRepair,
     subscribeToRepairs, getRepairsHistoryPage,
     // phones
     getPhoneById, addPhone, updatePhone, deletePhone, subscribeToPhones,

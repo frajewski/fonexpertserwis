@@ -70,7 +70,7 @@ export default function BookingPage() {
   const [progress, setProgress] = useState('');
   const [done, setDone] = useState(false);
 
-  usePageMeta({ title: 'Zgłoś naprawę online', description: 'Zgłoś naprawę telefonu, tabletu lub laptopa online w 2 krokach. Odpiszemy SMS-em z terminem i wstępną wyceną. Fonexpert, Pasaż Kaufland Płońsk.', path: '/umow-naprawe' });
+  usePageMeta({ title: 'Zgłoś naprawę online', description: 'Zgłoś naprawę telefonu, tabletu lub laptopa online w 2 krokach. Odpiszemy SMS-em z wyceną do potwierdzenia. Fonexpert, Pasaż Kaufland Płońsk.', path: '/umow-naprawe' });
   useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const brand = form.brand === OTHER ? form.brandOther.trim() : form.brand;
@@ -182,7 +182,7 @@ export default function BookingPage() {
         <div className="ui-wrap ui-hero-inner">
           <p className="ui-eyebrow">Umów naprawę</p>
           <h1 className="ui-h1">Zgłoś naprawę <span className="ui-accent">online</span></h1>
-          <p className="ui-lead">Dwa krótkie kroki. Odpiszemy SMS-em z numerem rezerwacji, terminem i wstępną wyceną.</p>
+          <p className="ui-lead">Dwa krótkie kroki. Odpiszemy SMS-em z wyceną — potwierdzisz ją jednym kliknięciem.</p>
         </div>
       </section>
 
@@ -194,8 +194,8 @@ export default function BookingPage() {
               <h2>Zgłoszenie wysłane — dziękujemy!</h2>
               <p>{summary}{issueSummary ? ` — ${issueSummary}` : ''}</p>
               <ol className="ui-next">
-                <li><span>1</span>Przejrzymy zgłoszenie i odpiszemy SMS-em na numer {form.phone} — z numerem rezerwacji, terminem i wstępną ceną.</li>
-                <li><span>2</span>Przy poważniejszych naprawach poprosimy o zadatek BLIK-iem (w tytule numer rezerwacji).</li>
+                <li><span>1</span>Przejrzymy zgłoszenie i wyślemy SMS-em na numer {form.phone} wycenę z linkiem do potwierdzenia.</li>
+                <li><span>2</span>Po potwierdzeniu wyceny dostaniesz numer rezerwacji. Przy poważniejszych naprawach poprosimy o zadatek BLIK-iem.</li>
                 <li><span>3</span>Przyjdź w umówionym terminie do {SHOP.addressLine1}.</li>
               </ol>
               <div className="ui-btn-row">
@@ -364,7 +364,7 @@ export default function BookingPage() {
                     <details className="bp-rodo">
                       <summary>Zasady rezerwacji i zadatku</summary>
                       <ul>
-                        <li>Po przejrzeniu zgłoszenia wyślemy SMS z numerem rezerwacji, terminem i wstępną wyceną.</li>
+                        <li>Po przejrzeniu zgłoszenia wyślemy SMS z wyceną i linkiem — po jej potwierdzeniu dostaniesz numer rezerwacji.</li>
                         <li>Przy poważniejszych naprawach, zwłaszcza wymagających zamówienia części, możemy poprosić o <strong>zadatek</strong> BLIK-iem na numer telefonu (w tytule numer rezerwacji). Rezerwacja jest potwierdzona po wpłacie.</li>
                         <li>Zadatek zaliczamy na poczet ceny naprawy.</li>
                         <li><strong>Jeśli zrezygnujesz z naprawy albo nie zgłosisz się w umówionym terminie bez wcześniejszego powiadomienia serwisu, zadatek przepada</strong> (art. 394 Kodeksu cywilnego). Jeśli naprawy nie wykonamy z naszej winy, zwracamy zadatek w podwójnej wysokości.</li>
@@ -400,7 +400,7 @@ export default function BookingPage() {
           <div className="ui-card ui-card-pad">
             <h2 className="ui-h3">Co stanie się dalej?</h2>
             <ol className="bp-next">
-              <li><span><IconBox size={18} /></span><div><strong>SMS z potwierdzeniem</strong><p>Numer rezerwacji, termin i wstępna wycena.</p></div></li>
+              <li><span><IconBox size={18} /></span><div><strong>SMS z wyceną</strong><p>Potwierdzasz ją online, a my rezerwujemy termin.</p></div></li>
               <li><span><IconShield size={18} /></span><div><strong>Wycena przed naprawą</strong><p>Nie wykonujemy płatnych prac bez Twojej zgody.</p></div></li>
               <li><span><IconCheck size={18} /></span><div><strong>Status online</strong><p>Postęp naprawy sprawdzisz w każdej chwili.</p></div></li>
             </ol>

@@ -35,6 +35,8 @@ export function createUseStore({ db, auth, app, getFunctions, httpsCallable }) {
     addWalkInCustomer: dbAddWalkInCustomer,
     mergeWalkInIntoFirebaseAccount: dbMergeWalkIn,
     addRepair: dbAddRepair,
+    addRepairGroup: dbAddRepairGroup,
+    getRepairGroup: dbGetRepairGroup,
     updateRepair: dbUpdateRepair,
     deleteRepair: dbDeleteRepair,
     subscribeToRepairs,
@@ -247,6 +249,22 @@ export function createUseStore({ db, auth, app, getFunctions, httpsCallable }) {
     addRepair: async (data) => {
       const changedBy = get().currentUser?.name;
       return dbAddRepair(data, changedBy);
+    },
+
+    // Kilka urządzeń w jednym zleceniu (25/2026-1, -2…); 1 urządzenie = zwykłe zlecenie
+    addRepairGroup: async (items) => {
+      const changedBy = get().currentUser?.name;
+      return dbAddRepairGroup(items, changedBy);
+    },
+
+    // Wszystkie pozycje grupy: najpierw z pamięci (ostatnie 30 dni), a gdy
+    // czegoś brakuje – z bazy
+    getRepairGroup: async (groupId) => {
+      if (!groupId) return [];
+      const local = get().repairs.filter((r) => r.groupId === groupId);
+      const expected = local[0]?.itemCount || 0;
+      if (expected && local.length >= expected) return [...local].sort((a, b) => (a.itemIndex || 0) - (b.itemIndex || 0));
+      return dbGetRepairGroup(groupId);
     },
 
     updateRepair: async (id, changes) => {

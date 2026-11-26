@@ -85,7 +85,8 @@ export default function RepairStatusPage() {
           const result = await lookupRepairByToken(token);
           if (!result?.repair) { setRepair(null); setError(result?.message || 'Nie znaleziono zlecenia dla tego linku.'); return; }
           setRepair(result.repair);
-          setOthers([]);
+          // Kilka urządzeń w jednym zleceniu – pozostałe pozycje (z własnymi tokenami)
+          setOthers(Array.isArray(result.repair.group) ? result.repair.group : []);
           return;
         }
         if (!phone) { navigate('/status'); return; }
@@ -318,7 +319,7 @@ export default function RepairStatusPage() {
               <h2 className="rs-device-name">{deviceName}</h2>
               <div className="rs-subline">
                 {repair.createdAt && <span><IconCalendar size={16} /> Przyjęto {fmtDate(repair.createdAt)}</span>}
-                <span><IconPhone size={16} /> 1 urządzenie</span>
+                <span><IconPhone size={16} /> {repair.itemCount > 1 ? `urządzenie ${repair.itemIndex} z ${repair.itemCount}` : '1 urządzenie'}</span>
               </div>
             </div>
             <div className="rs-status-box">
@@ -435,10 +436,16 @@ export default function RepairStatusPage() {
 
         {others.length > 0 && (
           <section className="rs-card rs-pad rs-others" aria-labelledby="rs-oth-h">
-            <div className="rs-card-heading"><h3 id="rs-oth-h">Twoje inne zlecenia</h3><span className="rs-count">{others.length}</span></div>
+            <div className="rs-card-heading">
+              <h3 id="rs-oth-h">{repair.groupNumber ? `Pozostałe urządzenia w zleceniu ${repair.groupNumber}` : 'Twoje inne zlecenia'}</h3>
+              <span className="rs-count">{others.length}</span>
+            </div>
             <div className="rs-others-list">
               {others.map((r) => (
-                <button key={r.id} type="button" className="rs-other" onClick={() => navigate(`/zlecenie/${r.id}`, { state: { phone } })}>
+                <button key={r.id} type="button" className="rs-other"
+                  onClick={() => (r.trackingToken
+                    ? navigate(`/zlecenie/${r.id}?token=${encodeURIComponent(r.trackingToken)}`)
+                    : navigate(`/zlecenie/${r.id}`, { state: { phone } }))}>
                   <span>
                     <strong>{[r.brand, r.model].filter(Boolean).join(' ')}</strong>
                     <small>#{r.displayNumber} · {fmtDate(r.createdAt)}</small>

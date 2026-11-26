@@ -18,6 +18,14 @@ import './NewRepairPage.css';
 
 const normalizePhone = (v) => (v || '').replace(/\D/g, '').replace(/^48/, '');
 
+let deviceSeq = 0;
+const newDevice = () => ({
+  key: `d${(deviceSeq += 1)}`,
+  brand: '', model: '', imei: '', description: '', screenLock: '', price: '', partsCost: '',
+  photoFiles: [], // File[] z <input type="file">
+  cameraPhotos: [], // { file, url } z natywnego aparatu
+});
+
 export default function NewRepairPage() {
   const navigate = useNavigate();
   const currentUser = useStore((s) => s.currentUser);
@@ -27,43 +35,44 @@ export default function NewRepairPage() {
 
   const isAdmin = currentUser?.role === 'admin';
 
-  const [brand, setBrand] = useState('');
-  const [model, setModel] = useState('');
-  const [imei, setImei] = useState('');
-  const [description, setDescription] = useState('');
-  const [screenLock, setScreenLock] = useState('');
+  // Kilka urządzeń w jednym zleceniu: każde dostaje pozycję 25/2026-1, -2…
+  // (własny status, cena i gwarancja). Klient, data, dokument, zadatek
+  // i podpis są wspólne.
+  const [devices, setDevices] = useState(() => [newDevice()]);
+  const updateDevice = (key, patch) => setDevices((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const addDevice = () => setDevices((list) => [...list, newDevice()]);
+  const removeDevice = (key) => setDevices((list) => {
+    const gone = list.find((d) => d.key === key);
+    gone?.cameraPhotos.forEach((p) => URL.revokeObjectURL(p.url));
+    return list.filter((d) => d.key !== key);
+  });
   // Domyślnie dziś, ale edytowalne – żeby dało się wpisać zaległe zlecenie
   // (np. klient przyszedł kilka dni temu, a wpisujemy to do systemu teraz)
   const [acceptedDate, setAcceptedDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [photoFiles, setPhotoFiles] = useState([]); // File[] wybrane, jeszcze niewgrane
-  // Zdjęcia z natywnego aparatu (tylko aplikacja mobilna): { file, url } –
-  // url to podgląd (object URL), zwalniany przy usunięciu / wyjściu z ekranu
-  const [cameraPhotos, setCameraPhotos] = useState([]);
-  const cameraPhotosRef = useRef(cameraPhotos);
-  cameraPhotosRef.current = cameraPhotos;
-  useEffect(() => () => cameraPhotosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
-  const totalPhotos = photoFiles.length + cameraPhotos.length;
-
-  const handleCameraPhoto = (file) => {
-    setCameraPhotos((prev) => (prev.length + photoFiles.length >= 5 ? prev : [...prev, { file, url: URL.createObjectURL(file) }]));
-  };
-  const removeCameraPhoto = (index) => {
-    setCameraPhotos((prev) => {
-      URL.revokeObjectURL(prev[index].url);
-      return prev.filter((_, i) => i !== index);
-    });
-  };
+  // Zdjęcia z natywnego aparatu: { file, url } – url to podgląd (object URL),
+  // zwalniany przy usunięciu zdjęcia / urządzenia / wyjściu z ekranu
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
+  useEffect(() => () => devicesRef.current.forEach((d) => d.cameraPhotos.forEach((p) => URL.revokeObjectURL(p.url))), []);
+  const photoCount = (d) => d.photoFiles.length + d.cameraPhotos.length;
+  const handleCameraPhoto = (key, file) => setDevices((list) => list.map((d) => (
+    d.key !== key || photoCount(d) >= 5 ? d : { ...d, cameraPhotos: [...d.cameraPhotos, { file, url: URL.createObjectURL(file) }] }
+  )));
+  const removeCameraPhoto = (key, index) => setDevices((list) => list.map((d) => {
+    if (d.key !== key) return d;
+    URL.revokeObjectURL(d.cameraPhotos[index].url);
+    return { ...d, cameraPhotos: d.cameraPhotos.filter((_, i) => i !== index) };
+  }));
 
   const [documentType, setDocumentType] = useState(DOCUMENT_TYPE.RECEIPT);
   const [customerNip, setCustomerNip] = useState('');
 
-  // Pracownik wpisuje jedną sumę (cenę podaną telefonicznie przez admina);
-  // admin może opcjonalnie rozwinąć rozbicie wewnętrzne do własnych rozliczeń
-  const [totalCostInput, setTotalCostInput] = useState('');
+  // Pracownik wpisuje jedną cenę na urządzenie (podaną telefonicznie przez admina);
+  // admin może opcjonalnie rozwinąć rozbicie wewnętrzne (koszt części) do rozliczeń
   const [depositInput, setDepositInput] = useState('');
   const [showBreakdown, setShowBreakdown] = useState(false);
-  const [partsCost, setPartsCost] = useState('');
-  const [serviceCost, setServiceCost] = useState('');
+  const toNum = (v) => parseFloat(String(v || '').replace(',', '.')) || 0;
+  const totalPrice = devices.reduce((sum, d) => sum + toNum(d.price), 0);
 
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
@@ -118,9 +127,13 @@ export default function NewRepairPage() {
     e.preventDefault();
     setError('');
 
-    if (!brand)              { setError('Wybierz markę urządzenia.'); return; }
-    if (!model.trim())       { setError('Podaj model urządzenia.'); return; }
-    if (!description.trim()) { setError('Opisz usterkę.'); return; }
+    for (let n = 0; n < devices.length; n += 1) {
+      const d = devices[n];
+      const which = devices.length > 1 ? ` (urządzenie ${n + 1})` : '';
+      if (!d.brand)              { setError(`Wybierz markę urządzenia${which}.`); return; }
+      if (!d.model.trim())       { setError(`Podaj model urządzenia${which}.`); return; }
+      if (!d.description.trim()) { setError(`Opisz usterkę${which}.`); return; }
+    }
     if (!selectedCustomerId) { setError('Wybierz klienta.'); return; }
     if (intakeSignature && !termsAccepted) {
       setError('Klient podpisał się na ekranie – zaznacz też akceptację regulaminu (klient powinien ją zaznaczyć przed podpisem).');
@@ -140,41 +153,49 @@ export default function NewRepairPage() {
 
     setLoading(true);
     try {
-      const costData = isAdmin && showBreakdown
-        ? { partsCost: parseFloat(partsCost) || 0, serviceCost: (parseFloat(totalCostInput) || 0) - (parseFloat(partsCost) || 0) }
-        : { partsCost: 0, serviceCost: parseFloat(totalCostInput) || 0 };
-      const depositAmount = parseFloat(depositInput) || 0;
-
-      // Krok 1: stwórz zlecenie bez zdjęć – potrzebujemy id jako część ścieżki
-      // w Storage (repairs/{repairId}/...), więc upload nie może być pierwszy
-      const newRepair = await addRepair({
+      const depositAmount = toNum(depositInput);
+      const common = {
         customerId: selectedCustomerId,
-        brand,
-        model: model.trim(),
-        imei: imei.trim(),
-        description: description.trim(),
         status: STATUS.ACCEPTED,
         photos: [],
         createdAt: acceptedDate ? new Date(acceptedDate).toISOString() : undefined,
-        ...costData,
-        deposit: depositAmount,
         estimateAccepted: null,
-        screenLock: screenLock.trim(),
         documentType,
         customerNip: customerNip.trim(),
         termsAccepted: termsAccepted ? termsAcceptance() : null,
         ...(intakeSignature ? { signatures: { intake: stampSignature(intakeSignature, currentUser?.name) } } : {}),
+      };
+      const items = devices.map((d, n) => {
+        const price = toNum(d.price);
+        const costData = isAdmin && showBreakdown
+          ? { partsCost: toNum(d.partsCost), serviceCost: price - toNum(d.partsCost) }
+          : { partsCost: 0, serviceCost: price };
+        return {
+          ...common,
+          brand: d.brand,
+          model: d.model.trim(),
+          imei: d.imei.trim(),
+          description: d.description.trim(),
+          screenLock: d.screenLock.trim(),
+          ...costData,
+          // Zadatek za całe zlecenie zapisujemy przy pierwszym urządzeniu (raport Kasy liczy go raz)
+          deposit: n === 0 ? depositAmount : 0,
+        };
       });
 
-      // Krok 2: jeśli wybrano zdjęcia, wgraj je teraz (mamy już id zlecenia)
-      const allPhotoFiles = [...photoFiles, ...cameraPhotos.map((p) => p.file)].slice(0, 5);
-      if (allPhotoFiles.length > 0) {
-        const uploadedUrls = await Promise.all(
-          allPhotoFiles.map((file) => uploadRepairPhotoWeb(newRepair.id, file))
-        );
-        await useStore.getState().updateRepair(newRepair.id, { repairPhotos: uploadedUrls });
-      }
+      // Krok 1: zlecenia bez zdjęć – id jest częścią ścieżki w Storage (repairs/{id}/...)
+      const created = await useStore.getState().addRepairGroup(items);
 
+      // Krok 2: zdjęcia każdego urządzenia do jego zlecenia
+      await Promise.all(created.map(async (repair, n) => {
+        const d = devices[n];
+        const files = [...d.photoFiles, ...d.cameraPhotos.map((p) => p.file)].slice(0, 5);
+        if (files.length === 0) return;
+        const uploadedUrls = await Promise.all(files.map((file) => uploadRepairPhotoWeb(repair.id, file)));
+        await useStore.getState().updateRepair(repair.id, { repairPhotos: uploadedUrls });
+      }));
+
+      const newRepair = created[0];
       triggerHaptic('success');
       navigate(`/zlecenia/${newRepair.id}`);
     } catch (err) {
@@ -257,69 +278,99 @@ export default function NewRepairPage() {
           )}
         </section>
 
-        {/* URZĄDZENIE */}
-        <section className="nr-card">
-          <h2 className="nr-section-title">Urządzenie</h2>
-          <div className="nr-row">
-            <label className="nr-field">
-              <span className="nr-label">Marka *</span>
-              <select className="nr-select" value={brand} onChange={(e) => setBrand(e.target.value)}>
-                <option value="">— Wybierz —</option>
-                {brands.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-              </select>
-            </label>
-            <label className="nr-field">
-              <span className="nr-label">Model *</span>
-              <input className="nr-input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="np. Galaxy S24" />
-            </label>
-          </div>
-          <label className="nr-field">
-            <span className="nr-label">IMEI (opcjonalnie)</span>
-            <div className="scan-row">
-              <input className="nr-input" value={imei} onChange={(e) => setImei(e.target.value)} placeholder="15 cyfr" maxLength={15} />
-              <ScanImeiButton onImei={setImei} />
+        {/* URZĄDZENIA */}
+        {devices.map((d, n) => (
+          <section className="nr-card" key={d.key}>
+            <div className="nr-device-head">
+              <h2 className="nr-section-title">{devices.length > 1 ? `Urządzenie ${n + 1}` : 'Urządzenie'}</h2>
+              {devices.length > 1 && (
+                <button type="button" className="nr-link-btn nr-device-remove" onClick={() => removeDevice(d.key)}>Usuń urządzenie</button>
+              )}
             </div>
-          </label>
+            <div className="nr-row">
+              <label className="nr-field">
+                <span className="nr-label">Marka *</span>
+                <select className="nr-select" value={d.brand} onChange={(e) => updateDevice(d.key, { brand: e.target.value })}>
+                  <option value="">— Wybierz —</option>
+                  {brands.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+                </select>
+              </label>
+              <label className="nr-field">
+                <span className="nr-label">Model *</span>
+                <input className="nr-input" value={d.model} onChange={(e) => updateDevice(d.key, { model: e.target.value })} placeholder="np. Galaxy S24" />
+              </label>
+            </div>
+            <label className="nr-field">
+              <span className="nr-label">IMEI (opcjonalnie)</span>
+              <div className="scan-row">
+                <input className="nr-input" value={d.imei} onChange={(e) => updateDevice(d.key, { imei: e.target.value })} placeholder="15 cyfr" maxLength={15} />
+                <ScanImeiButton onImei={(v) => updateDevice(d.key, { imei: v })} />
+              </div>
+            </label>
+            <label className="nr-field">
+              <span className="nr-label">Opis usterki *</span>
+              <textarea className="nr-textarea" rows={3} value={d.description} onChange={(e) => updateDevice(d.key, { description: e.target.value })} placeholder="Co się dzieje z urządzeniem?" />
+            </label>
+            <div className="nr-row">
+              <label className="nr-field">
+                <span className="nr-label">Blokada ekranu (opcjonalnie)</span>
+                <input className="nr-input" value={d.screenLock} onChange={(e) => updateDevice(d.key, { screenLock: e.target.value })} placeholder="PIN / wzór" />
+              </label>
+              <label className="nr-field">
+                <span className="nr-label">Cena naprawy (zł, opcjonalnie)</span>
+                <input className="nr-input" inputMode="decimal" value={d.price} onChange={(e) => updateDevice(d.key, { price: e.target.value })} placeholder="0.00" />
+              </label>
+            </div>
+            {isAdmin && showBreakdown && (
+              <div className="nr-row">
+                <label className="nr-field">
+                  <span className="nr-label">Koszt części (zł)</span>
+                  <input className="nr-input" inputMode="decimal" value={d.partsCost} onChange={(e) => updateDevice(d.key, { partsCost: e.target.value })} placeholder="0.00" />
+                </label>
+                <div className="nr-computed-service">
+                  Usługa (wyliczona): <strong>{(toNum(d.price) - toNum(d.partsCost)).toFixed(2)} zł</strong>
+                  {toNum(d.price) - toNum(d.partsCost) < 0 && ' — cena jest mniejsza niż koszt części!'}
+                </div>
+              </div>
+            )}
+            <label className="nr-field">
+              <span className="nr-label">Zdjęcia urządzenia (opcjonalnie, max 5)</span>
+              <input
+                className="nr-input"
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => updateDevice(d.key, { photoFiles: Array.from(e.target.files).slice(0, 5 - d.cameraPhotos.length) })}
+              />
+              <CameraButton
+                className="nr-camera-btn"
+                disabled={photoCount(d) >= 5}
+                label={photoCount(d) >= 5 ? 'Limit 5 zdjęć' : '📷 Zrób zdjęcie'}
+                onPhoto={(file) => handleCameraPhoto(d.key, file)}
+              />
+              {photoCount(d) > 0 && (
+                <div className="nr-photo-preview">
+                  {d.photoFiles.map((f, i) => (
+                    <img key={i} src={URL.createObjectURL(f)} alt={`Zdjęcie ${i + 1}`} className="nr-photo-thumb" />
+                  ))}
+                  {d.cameraPhotos.map((p, i) => (
+                    <div key={p.url} className="nr-photo-thumb-wrap">
+                      <img src={p.url} alt={`Zdjęcie z aparatu ${i + 1}`} className="nr-photo-thumb" />
+                      <button type="button" className="nr-photo-remove" onClick={(e) => { e.preventDefault(); removeCameraPhoto(d.key, i); }} aria-label="Usuń zdjęcie">✕</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </label>
+          </section>
+        ))}
+
+        <button type="button" className="nr-add-device" onClick={addDevice}>+ Dodaj kolejne urządzenie tego klienta</button>
+
+        <section className="nr-card">
           <label className="nr-field">
             <span className="nr-label">Data przyjęcia</span>
             <input type="date" className="nr-input" value={acceptedDate} onChange={(e) => setAcceptedDate(e.target.value)} />
-          </label>
-          <label className="nr-field">
-            <span className="nr-label">Opis usterki *</span>
-            <textarea className="nr-textarea" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Co się dzieje z urządzeniem?" />
-          </label>
-          <label className="nr-field">
-            <span className="nr-label">Blokada ekranu (opcjonalnie)</span>
-            <input className="nr-input" value={screenLock} onChange={(e) => setScreenLock(e.target.value)} placeholder="PIN / wzór" />
-          </label>
-          <label className="nr-field">
-            <span className="nr-label">Zdjęcia urządzenia (opcjonalnie, max 5)</span>
-            <input
-              className="nr-input"
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(e) => setPhotoFiles(Array.from(e.target.files).slice(0, 5 - cameraPhotos.length))}
-            />
-            <CameraButton
-              className="nr-camera-btn"
-              disabled={totalPhotos >= 5}
-              label={totalPhotos >= 5 ? 'Limit 5 zdjęć' : '📷 Zrób zdjęcie'}
-              onPhoto={handleCameraPhoto}
-            />
-            {totalPhotos > 0 && (
-              <div className="nr-photo-preview">
-                {photoFiles.map((f, i) => (
-                  <img key={i} src={URL.createObjectURL(f)} alt={`Zdjęcie ${i + 1}`} className="nr-photo-thumb" />
-                ))}
-                {cameraPhotos.map((p, i) => (
-                  <div key={p.url} className="nr-photo-thumb-wrap">
-                    <img src={p.url} alt={`Zdjęcie z aparatu ${i + 1}`} className="nr-photo-thumb" />
-                    <button type="button" className="nr-photo-remove" onClick={(e) => { e.preventDefault(); removeCameraPhoto(i); }} aria-label="Usuń zdjęcie">✕</button>
-                  </div>
-                ))}
-              </div>
-            )}
           </label>
         </section>
 
@@ -349,18 +400,11 @@ export default function NewRepairPage() {
         {/* KOSZTORYS */}
         <section className="nr-card">
           <h2 className="nr-section-title">Wstępny kosztorys</h2>
+          {devices.length > 1 && (
+            <div className="nr-total">Razem za {devices.length} urządzenia: <strong>{totalPrice.toFixed(2)} zł</strong></div>
+          )}
           <label className="nr-field">
-            <span className="nr-label">Cena całości (zł, opcjonalnie)</span>
-            <input
-              className="nr-input"
-              value={totalCostInput}
-              onChange={(e) => setTotalCostInput(e.target.value)}
-              placeholder="0.00"
-            />
-          </label>
-
-          <label className="nr-field">
-            <span className="nr-label">Zadatek wpłacony (zł, opcjonalnie)</span>
+            <span className="nr-label">Zadatek wpłacony (zł, opcjonalnie{devices.length > 1 ? ', za całe zlecenie' : ''})</span>
             <input
               className="nr-input"
               value={depositInput}
@@ -368,25 +412,10 @@ export default function NewRepairPage() {
               placeholder="np. 50.00 — na poczet zamówienia części"
             />
           </label>
-
           {isAdmin && (
-            <>
-              <button type="button" className="nr-link-btn" onClick={() => setShowBreakdown(!showBreakdown)}>
-                {showBreakdown ? '▲ Zwiń rozbicie wewnętrzne' : '🔍 Rozbij na części/usługę (tylko admin)'}
-              </button>
-              {showBreakdown && (
-                <>
-                  <label className="nr-field">
-                    <span className="nr-label">Koszt części</span>
-                    <input className="nr-input" value={partsCost} onChange={(e) => setPartsCost(e.target.value)} placeholder="0.00" />
-                  </label>
-                  <div className="nr-computed-service">
-                    Usługa (wyliczona): <strong>{((parseFloat(totalCostInput) || 0) - (parseFloat(partsCost) || 0)).toFixed(2)} zł</strong>
-                    {((parseFloat(totalCostInput) || 0) - (parseFloat(partsCost) || 0)) < 0 && ' — cena całości jest mniejsza niż koszt części!'}
-                  </div>
-                </>
-              )}
-            </>
+            <button type="button" className="nr-link-btn" onClick={() => setShowBreakdown(!showBreakdown)}>
+              {showBreakdown ? '▲ Zwiń rozbicie wewnętrzne' : '🔍 Rozbij na części/usługę (tylko admin)'}
+            </button>
           )}
         </section>
 
@@ -406,7 +435,9 @@ export default function NewRepairPage() {
         {error && <div className="nr-error">{error}</div>}
 
         <button className="nr-submit" type="submit" disabled={loading}>
-          {loading ? (photoFiles.length > 0 ? 'Wgrywam zdjęcia…' : 'Zapisuję…') : 'Dodaj zlecenie'}
+          {loading
+            ? (devices.some((d) => photoCount(d) > 0) ? 'Wgrywam zdjęcia…' : 'Zapisuję…')
+            : devices.length > 1 ? `Dodaj zlecenie (${devices.length} urządzenia)` : 'Dodaj zlecenie'}
         </button>
       </form>
     </div>

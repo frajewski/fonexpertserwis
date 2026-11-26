@@ -2,7 +2,15 @@
 //  BookingsPage.jsx – „Rezerwacje” (/rezerwacje)
 //
 //  Zgłoszenia ze strony klienta („Umów naprawę”, gsmw). Kliknięcie w zgłoszenie
-//  rozwija pełne szczegóły. Akceptacja:
+//  rozwija pełne szczegóły.
+//
+//  Ścieżka domyślna – WYCENA DO AKCEPTACJI: „Wyślij wycenę” zapisuje cenę,
+//  zadatek i losowy quoteToken, status „Wycena wysłana” i proponuje SMS
+//  z linkiem SHOP.clientUrl/wycena/<token>. Klient potwierdza tam wycenę
+//  i regulamin (funkcja respondBookingQuoteWeb), dostaje numer rezerwacji
+//  i instrukcję zadatku, a personel – push.
+//
+//  Ścieżka skrócona (stały klient) – „Przyjmij bez wyceny”:
 //    • nadaje numer rezerwacji (R001/2026 – licznik w counters/bookings-ROK),
 //    • zapisuje odpowiedź dla klienta, wstępną cenę i ewentualny zadatek,
 //    • proponuje SMS z numerem i – przy zadatku – instrukcją wpłaty BLIK-iem
@@ -24,10 +32,10 @@ import SHOP from '../constants/shopInfo';
 import './BookingsPage.css';
 
 const TONE = {
-  [BOOKING_STATUS.PENDING]: 'wait', [BOOKING_STATUS.ACCEPTED]: 'good',
+  [BOOKING_STATUS.PENDING]: 'wait', [BOOKING_STATUS.QUOTED]: 'info', [BOOKING_STATUS.ACCEPTED]: 'good',
   [BOOKING_STATUS.RESCHEDULED]: 'info', [BOOKING_STATUS.REJECTED]: 'warn', [BOOKING_STATUS.CONVERTED]: 'neutral',
 };
-const ACTIVE = [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED];
+const ACTIVE = [BOOKING_STATUS.PENDING, BOOKING_STATUS.QUOTED, BOOKING_STATUS.ACCEPTED];
 
 const normalizePhone = (v) => (v || '').replace(/\D/g, '').replace(/^48/, '');
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—');
@@ -49,6 +57,21 @@ async function nextBookingNumber() {
     return next;
   });
   return `R${String(seq).padStart(3, '0')}/${year}`;
+}
+
+// Losowy token linku do wyceny (32 znaki hex)
+const newQuoteToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
+const quoteUrl = (token) => `${SHOP.clientUrl}/wycena/${token}`;
+const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 864e5) : 0);
+
+function quoteSmsText(b, { price, note, deposit, token }) {
+  return [
+    `Dzień dobry! Wycena naprawy ${deviceName(b) || 'urządzenia'}: ${price} zł.`,
+    note,
+    deposit ? `Rezerwacja terminu wymaga zadatku ${deposit} zł.` : '',
+    `Potwierdź wycenę: ${quoteUrl(token)}`,
+    SHOP.name,
+  ].filter(Boolean).join(' ');
 }
 
 function acceptSmsText(b, { number, note, price, deposit }) {
@@ -112,7 +135,8 @@ export default function BookingsPage() {
     }
   };
 
-  const draft = (id) => ({ note: '', price: '', depositRequired: false, deposit: '', ...(drafts[id] || {}) });
+  // Zadatek domyślnie zaznaczony – nowy klient bez zadatku często nie odbiera telefonu
+  const draft = (id) => ({ note: '', price: '', depositRequired: true, deposit: '', ...(drafts[id] || {}) });
   const setDraft = (id, k, v) => setDrafts((p) => ({ ...p, [id]: { ...draft(id), ...(p[id] || {}), [k]: v } }));
 
   const sorted = [...bookings].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -142,6 +166,42 @@ export default function BookingsPage() {
       acceptedAt: new Date().toISOString(),
     });
     await offerSms(b, acceptSmsText(b, { number, note, price, deposit }));
+  })();
+
+  // Wycena do akceptacji przez klienta (link w SMS-ie)
+  const handleQuote = (b) => withBusy(b.id, async () => {
+    const d = draft(b.id);
+    const price = toNumber(d.price);
+    if (price <= 0) { alert('Podaj cenę naprawy – to ona trafia do klienta do akceptacji.'); return; }
+    const deposit = d.depositRequired ? toNumber(d.deposit) : 0;
+    if (d.depositRequired && deposit <= 0) { alert('Podaj kwotę zadatku albo odznacz „Wymagaj zadatku”.'); return; }
+    const note = d.note.trim();
+    const token = b.quoteToken || newQuoteToken();
+    await updateBooking(b.id, {
+      status: BOOKING_STATUS.QUOTED,
+      quoteToken: token,
+      adminNote: note,
+      estimatedPrice: price,
+      depositRequired: deposit > 0,
+      depositAmount: deposit,
+      depositPaidAt: null,
+      quotedAt: new Date().toISOString(),
+    });
+    await offerSms(b, quoteSmsText(b, { price, note, deposit, token }));
+  })();
+
+  const handleQuoteResend = (b) => withBusy(b.id, async () => {
+    await offerSms(b, quoteSmsText(b, { price: b.estimatedPrice, note: b.adminNote, deposit: b.depositAmount, token: b.quoteToken }));
+  })();
+
+  // Klient potwierdził telefonicznie albo osobiście – przyjmujemy bez kliknięcia w link
+  const handleQuoteManualAccept = (b) => withBusy(b.id, async () => {
+    if (!window.confirm('Klient potwierdził wycenę telefonicznie lub osobiście? Nadam numer rezerwacji.')) return;
+    const number = b.bookingNumber || await nextBookingNumber();
+    await updateBooking(b.id, {
+      status: BOOKING_STATUS.ACCEPTED, bookingNumber: number, acceptedAt: new Date().toISOString(), acceptedVia: 'telefon',
+    });
+    await offerSms(b, acceptSmsText(b, { number, note: '', price: b.estimatedPrice, deposit: b.depositAmount }));
   })();
 
   const handleReject = (b) => withBusy(b.id, async () => {
@@ -252,6 +312,8 @@ export default function BookingsPage() {
                 <div className="bk-row-right">
                   <span className={`bk-badge bk-badge-${tone}`}>{BOOKING_STATUS_ICONS[b.status]} {b.status}</span>
                   {depositPending && b.status === BOOKING_STATUS.ACCEPTED && <span className="bk-badge bk-badge-wait">💰 czeka na zadatek</span>}
+                  {b.status === BOOKING_STATUS.QUOTED && daysSince(b.quotedAt) >= 2 && <span className="bk-badge bk-badge-warn">bez odpowiedzi {daysSince(b.quotedAt)} dni</span>}
+                  {b.declinedByClient && <span className="bk-badge bk-badge-warn">klient zrezygnował</span>}
                   <span className="bk-date">{fmtDate(b.createdAt)}</span>
                 </div>
               </div>
@@ -276,7 +338,19 @@ export default function BookingsPage() {
                     <Detail label="Preferowany termin">{b.preferredDate ? fmtPreferred(b.preferredDate) : 'dowolny'}</Detail>
                     <Detail label="Zgłoszono">{fmtDateTime(b.createdAt)}{b.source === 'web' ? ' · ze strony' : ''}</Detail>
                     {b.adminNote && <Detail label="Odpowiedź serwisu">{b.adminNote}</Detail>}
-                    {b.estimatedPrice > 0 && <Detail label="Wstępna cena">{b.estimatedPrice} zł</Detail>}
+                    {b.estimatedPrice > 0 && <Detail label={b.quotedAt ? 'Wycena' : 'Wstępna cena'}>{b.estimatedPrice} zł</Detail>}
+                    {b.quotedAt && (
+                      <Detail label="Wycena wysłana">
+                        {fmtDateTime(b.quotedAt)}
+                        {b.status === BOOKING_STATUS.QUOTED && <> · <strong className="bk-wait">czeka na klienta</strong></>}
+                        {b.acceptedVia === 'online' && <> · <strong className="bk-ok">przyjęta online {fmtDateTime(b.clientRespondedAt)}</strong></>}
+                        {b.acceptedVia === 'telefon' && <> · <strong className="bk-ok">potwierdzona telefonicznie</strong></>}
+                        {b.declinedByClient && <> · <strong className="bk-wait">klient zrezygnował {fmtDateTime(b.clientRespondedAt)}</strong></>}
+                      </Detail>
+                    )}
+                    {b.quoteToken && b.status === BOOKING_STATUS.QUOTED && (
+                      <Detail label="Link dla klienta"><a href={quoteUrl(b.quoteToken)} target="_blank" rel="noreferrer">{quoteUrl(b.quoteToken).replace(/^https?:\/\//, '')}</a></Detail>
+                    )}
                     {b.depositRequired && (
                       <Detail label="Zadatek">
                         {b.depositAmount} zł BLIK na {SHOP.blikPhone} ·{' '}
@@ -289,12 +363,12 @@ export default function BookingsPage() {
                     <div className="bk-actions">
                       <textarea
                         className="bk-note"
-                        placeholder="Odpowiedź dla klienta – np. „Zapraszamy w czwartek 30.10 o 12:00.” (trafi do SMS-a)"
+                        placeholder="Uwagi dla klienta (opcjonalnie przy wycenie) – np. „Ekran oryginalny, naprawa w 1 dzień, zapraszamy w czwartek o 12:00.”"
                         value={d.note}
                         onChange={(e) => setDraft(b.id, 'note', e.target.value)}
                       />
                       <div className="bk-inline">
-                        <input className="bk-price" inputMode="decimal" placeholder="Wstępna cena (zł, opcjonalnie)" value={d.price} onChange={(e) => setDraft(b.id, 'price', e.target.value)} />
+                        <input className="bk-price" inputMode="decimal" placeholder="Cena naprawy (zł)" value={d.price} onChange={(e) => setDraft(b.id, 'price', e.target.value)} />
                         <label className="bk-check">
                           <input type="checkbox" checked={d.depositRequired} onChange={(e) => setDraft(b.id, 'depositRequired', e.target.checked)} />
                           Wymagaj zadatku BLIK
@@ -303,22 +377,46 @@ export default function BookingsPage() {
                           <input className="bk-price bk-price-sm" inputMode="decimal" placeholder="Kwota zadatku (zł)" value={d.deposit} onChange={(e) => setDraft(b.id, 'deposit', e.target.value)} />
                         )}
                       </div>
-                      {d.note.trim() && (
+                      {toNumber(d.price) > 0 && (
                         <p className="bk-preview">
-                          <span>Podgląd SMS:</span>{' '}
-                          {acceptSmsText(b, {
-                            number: b.bookingNumber || 'R…/…',
-                            note: d.note.trim(),
+                          <span>Podgląd SMS z wyceną:</span>{' '}
+                          {quoteSmsText(b, {
                             price: toNumber(d.price),
+                            note: d.note.trim(),
                             deposit: d.depositRequired ? toNumber(d.deposit) : 0,
+                            token: b.quoteToken || '…',
                           })}
                         </p>
                       )}
                       <div className="bk-actions-row">
                         <button className="bk-btn-warn" disabled={busy} onClick={() => handleReject(b)}>Odrzuć</button>
-                        <button className="bk-btn-primary" disabled={busy} onClick={() => handleAccept(b)}>
-                          {busy ? 'Zapisuję…' : 'Zaakceptuj i nadaj numer'}
+                        <button className="bk-btn-ghost" disabled={busy} onClick={() => handleAccept(b)}
+                          title="Dla stałych klientów: od razu numer rezerwacji, bez akceptacji wyceny przez klienta. Wymaga treści odpowiedzi.">
+                          Przyjmij bez wyceny
                         </button>
+                        <button className="bk-btn-primary" disabled={busy} onClick={() => handleQuote(b)}>
+                          {busy ? 'Zapisuję…' : '💬 Wyślij wycenę do akceptacji'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {b.status === BOOKING_STATUS.QUOTED && (
+                    <div className="bk-actions">
+                      <p className="bk-hint">
+                        Klient dostał link do wyceny. Po akceptacji dostaniesz powiadomienie, a rezerwacja dostanie numer
+                        i przejdzie do „Zaakceptowany” {b.depositRequired ? '(dalej: zadatek)' : ''}.
+                      </p>
+                      <textarea
+                        className="bk-note"
+                        placeholder="Powód (tylko przy odrzuceniu – trafi do klienta)"
+                        value={d.note}
+                        onChange={(e) => setDraft(b.id, 'note', e.target.value)}
+                      />
+                      <div className="bk-actions-row bk-actions-wrap">
+                        <button className="bk-btn-warn" disabled={busy} onClick={() => handleReject(b)}>Odrzuć</button>
+                        <button className="bk-btn-ghost" disabled={busy} onClick={() => handleQuoteResend(b)}>📲 Przypomnij SMS-em</button>
+                        <button className="bk-btn-primary" disabled={busy} onClick={() => handleQuoteManualAccept(b)}>☎️ Klient potwierdził telefonicznie</button>
                       </div>
                     </div>
                   )}

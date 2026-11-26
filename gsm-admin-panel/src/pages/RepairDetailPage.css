@@ -344,3 +344,13 @@
 .rd-terms { margin-top: 12px; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; }
 .rd-terms-ok { background: var(--good-soft); color: var(--good); font-weight: 600; }
 .rd-terms-no { background: var(--warn-soft, #FFF4E5); color: var(--ink); }
+
+/* Kilka urządzeń w jednym zleceniu */
+.rd-group { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); }
+.rd-group-title { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .02em; margin-bottom: 8px; }
+.rd-group-list { display: flex; flex-direction: column; gap: 6px; }
+.rd-group-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
+.rd-group-item:hover:not(:disabled) { border-color: var(--accent); }
+.rd-group-item-on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
+.rd-group-num { font-family: var(--font-mono); font-weight: 700; color: var(--ink-soft); min-width: 26px; }
+.rd-group-name { flex: 1; min-width: 0; font-weight: 600; }

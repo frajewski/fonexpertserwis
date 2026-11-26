@@ -19,7 +19,8 @@ export default function RulesPage() {
         <h2>Jak to działa</h2>
         <ol>
           <li>Wysyłasz <Link to="/umow-naprawe">zgłoszenie online</Link> — to jeszcze nie jest rezerwacja.</li>
-          <li>Po przejrzeniu zgłoszenia wysyłamy SMS z <strong>numerem rezerwacji</strong> (np. R001/2026), terminem i wstępną wyceną.</li>
+          <li>Po przejrzeniu zgłoszenia wysyłamy SMS z <strong>wyceną</strong> i linkiem. Na stronie wyceny potwierdzasz cenę i akceptujesz regulamin — albo rezygnujesz.</li>
+          <li>Po potwierdzeniu dostajesz <strong>numer rezerwacji</strong> (np. R001/2026) i — jeśli jest wymagany — instrukcję wpłaty zadatku.</li>
           <li>Gdy oddajesz urządzenie w serwisie, dostajesz potwierdzenie przyjęcia z <strong>numerem zlecenia</strong> (np. 14/2026) — nim sprawdzasz <Link to="/status">status naprawy</Link>.</li>
         </ol>
 

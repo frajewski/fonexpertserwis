@@ -5,7 +5,11 @@
 // statusu (RepairDetailPage, AUTO_SMS).
 
 import SHOP from '../constants/shopInfo';
-export const messageTemplates = (repair, customerName) => {
+// group – wszystkie pozycje zlecenia z kilkoma urządzeniami (25/2026-1, -2…) albo null
+export const messageTemplates = (repair, customerName, group = null) => {
+  const isGroup = Array.isArray(group) && group.length > 1;
+  const devicesWord = (n) => (n >= 2 && n <= 4 ? 'urządzenia' : 'urządzeń');
+  const groupList = isGroup ? group.map((g) => `${g.brand} ${g.model}`.trim()).join(', ') : '';
   const total = (repair.partsCost || 0) + (repair.serviceCost || 0);
   // Ten sam mechanizm co QR na wydruku – budujemy link na nowo z tokena,
   // żeby działało też dla starszych zleceń niezależnie od zapisanego
@@ -24,7 +28,9 @@ export const messageTemplates = (repair, customerName) => {
     {
       id: 'accepted',
       label: '📥 Przyjęcie do serwisu',
-      body: `Dzień dobry ${customerName}! Przyjęliśmy Państwa urządzenie (${repair.brand} ${repair.model}) do serwisu. Numer zlecenia: ${repair.displayNumber || repair.id}.${intakeLine} Fonexpert`,
+      body: isGroup
+        ? `Dzień dobry ${customerName}! Przyjęliśmy do serwisu ${group.length} ${devicesWord(group.length)} (${groupList}). Numer zlecenia: ${repair.groupNumber}.${intakeLine} Fonexpert`
+        : `Dzień dobry ${customerName}! Przyjęliśmy Państwa urządzenie (${repair.brand} ${repair.model}) do serwisu. Numer zlecenia: ${repair.displayNumber || repair.id}.${intakeLine} Fonexpert`,
     },
     {
       id: 'estimate',

@@ -28,6 +28,8 @@ const NAV = [
 
 // Strony z własnym przyklejonym paskiem akcji formularza – tam nie pokazujemy dolnego paska
 const NO_ACTION_BAR = ['/umow-naprawe', '/skup-i-sprzedaz'];
+// Strony z własnym głównym przyciskiem (wycena do akceptacji) – bez dolnego paska
+const hideActionBar = (pathname) => NO_ACTION_BAR.includes(pathname) || pathname.startsWith('/wycena/');
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
@@ -115,7 +117,7 @@ export function SiteFooter() {
 // Dolny pasek na telefonie: najważniejsze akcje zawsze pod kciukiem
 function MobileActionBar() {
   const { pathname } = useLocation();
-  if (NO_ACTION_BAR.includes(pathname)) return null;
+  if (hideActionBar(pathname)) return null;
   return (
     <div className="sl-actionbar" role="region" aria-label="Szybki kontakt">
       <a href={SHOP.phoneHref} className="ui-btn ui-btn-secondary"><IconCall size={18} /> Zadzwoń</a>
@@ -149,7 +151,7 @@ function ScrollManager() {
 
 export default function SiteLayout({ children }) {
   const { pathname } = useLocation();
-  const hasBar = !NO_ACTION_BAR.includes(pathname);
+  const hasBar = !hideActionBar(pathname);
   return (
     <div className={`sl-root ${hasBar ? 'sl-has-bar' : ''}`}>
       <a href="#tresc" className="sl-skip">Przejdź do treści</a>

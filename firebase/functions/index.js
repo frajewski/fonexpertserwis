@@ -58,6 +58,10 @@ function repairToPublicData(doc) {
   return {
     id: doc.id,
     displayNumber: data.displayNumber || "",
+    // Kilka urządzeń w jednym zleceniu: 25/2026 → pozycje 25/2026-1, -2…
+    groupNumber: data.groupNumber || "",
+    itemIndex: Number(data.itemIndex || 0),
+    itemCount: Number(data.itemCount || 0),
     brand: data.brand || "",
     model: data.model || "",
     description: data.description || "",
@@ -201,11 +205,21 @@ exports.lookupRepair = onCall(
 
       const cleanDisplayNumber = String(displayNumber).trim();
 
-      const repairsSnap = await db
+      let repairsSnap = await db
         .collection("repairs")
         .where("displayNumber", "==", cleanDisplayNumber)
         .limit(10)
         .get();
+
+      // Klient wpisał numer zlecenia z kilkoma urządzeniami („25/2026”) –
+      // pokazujemy pierwszą pozycję, pozostałe są na stronie statusu
+      if (repairsSnap.empty) {
+        repairsSnap = await db
+          .collection("repairs")
+          .where("groupNumber", "==", cleanDisplayNumber)
+          .limit(20)
+          .get();
+      }
 
       if (repairsSnap.empty) {
         throw new HttpsError("not-found", "Nie znaleziono zlecenia.");
@@ -446,10 +460,19 @@ exports.acceptTermsWeb = onCall(
         at: now,
         via: token ? "online-link" : "online-numer-telefon",
       };
-      await repairRef.update({
+      const groupId = (snap.data() || {}).groupId;
+      const refs = [repairRef];
+      if (groupId) {
+        // Regulamin akceptuje klient za całe zlecenie z kilkoma urządzeniami
+        const siblings = await db.collection("repairs").where("groupId", "==", groupId).limit(20).get();
+        siblings.docs.forEach((d) => { if (d.id !== repairRef.id && !(d.data() || {}).termsAccepted) refs.push(d.ref); });
+      }
+      const batch = db.batch();
+      refs.forEach((r) => batch.update(r, {
         termsAccepted,
         history: FieldValue.arrayUnion({ date: now, status: "Klient zaakceptował regulamin online" }),
-      });
+      }));
+      await batch.commit();
       return { ok: true, termsAccepted: { version: TERMS_VERSION, at: now } };
     } catch (err) {
       console.error("acceptTermsWeb error:", err);
@@ -494,6 +517,115 @@ exports.rejectEstimateWeb = onCall(
     }
   }
 );
+
+// ------------------------------------------------------------
+//  Wycena rezerwacji – klient potwierdza ją na stronie /wycena/:token
+//  (link z SMS-a). Panel ustawia status „Wycena wysłana” i quoteToken;
+//  po akceptacji funkcja nadaje numer rezerwacji (R001/2026) i ustawia
+//  „Zaakceptowany” – dalej zadatek i zlecenie jak dotąd.
+//  Statusy muszą się zgadzać z shared-core/constants/bookingStatuses.js.
+// ------------------------------------------------------------
+const BOOKING_QUOTED = "Wycena wysłana";
+const BOOKING_ACCEPTED = "Zaakceptowany";
+const BOOKING_REJECTED = "Odrzucony";
+
+async function findBookingByQuoteToken(token) {
+  const clean = String(token || "").trim();
+  if (!/^[a-f0-9]{24,64}$/.test(clean)) {
+    throw new HttpsError("not-found", "Nieprawidłowy link do wyceny.");
+  }
+  const snap = await db.collection("bookingRequests").where("quoteToken", "==", clean).limit(1).get();
+  if (snap.empty) throw new HttpsError("not-found", "Nie znaleziono wyceny. Sprawdź link z SMS-a.");
+  return snap.docs[0];
+}
+
+// BIAŁA LISTA pól widocznych dla klienta (bez notatek wewnętrznych i zdjęć)
+function bookingQuoteToPublic(doc) {
+  const b = doc.data() || {};
+  return {
+    status: b.status || "",
+    brand: b.brand || "",
+    model: b.model || "",
+    deviceType: b.deviceType || "",
+    issues: Array.isArray(b.issues) ? b.issues : [],
+    needsDiagnosis: !!b.needsDiagnosis,
+    description: String(b.description || "").slice(0, 500),
+    customerFirstName: String(b.customerName || "").trim().split(/\s+/)[0] || "",
+    preferredDate: b.preferredDate || "",
+    price: Number(b.estimatedPrice || 0),
+    note: b.adminNote || "",
+    depositRequired: !!b.depositRequired,
+    depositAmount: Number(b.depositAmount || 0),
+    depositPaid: !!b.depositPaidAt,
+    bookingNumber: b.bookingNumber || "",
+    quotedAt: b.quotedAt || null,
+    clientRespondedAt: b.clientRespondedAt || null,
+    declinedByClient: !!b.declinedByClient,
+    termsVersion: TERMS_VERSION,
+  };
+}
+
+exports.getBookingQuoteWeb = onCall({ region: "us-central1" }, async (request) => {
+  try {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Brak sesji użytkownika.");
+    const doc = await findBookingByQuoteToken((request.data || {}).token);
+    return { quote: bookingQuoteToPublic(doc) };
+  } catch (err) {
+    console.error("getBookingQuoteWeb error:", err);
+    if (err instanceof HttpsError) throw err;
+    throw new HttpsError("internal", err.message || "Błąd serwera.");
+  }
+});
+
+exports.respondBookingQuoteWeb = onCall({ region: "us-central1" }, async (request) => {
+  try {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Brak sesji użytkownika.");
+    const { token, accept, termsVersion } = request.data || {};
+    if (typeof accept !== "boolean") throw new HttpsError("invalid-argument", "Brak odpowiedzi.");
+    if (accept && String(termsVersion || "") !== TERMS_VERSION) {
+      throw new HttpsError("failed-precondition", "Regulamin został zaktualizowany. Odśwież stronę i przeczytaj aktualną wersję.");
+    }
+    const found = await findBookingByQuoteToken(token);
+    const ref = found.ref;
+    const year = new Date().getFullYear();
+    const counterRef = db.collection("counters").doc(`bookings-${year}`);
+
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const b = snap.data() || {};
+      if (b.status !== BOOKING_QUOTED) {
+        throw new HttpsError("failed-precondition", "Odpowiedź na tę wycenę została już zapisana.");
+      }
+      const now = new Date().toISOString();
+      if (!accept) {
+        tx.update(ref, { status: BOOKING_REJECTED, declinedByClient: true, clientRespondedAt: now });
+        return;
+      }
+      let number = b.bookingNumber || "";
+      if (!number) {
+        const c = await tx.get(counterRef);
+        const next = (c.exists ? c.data().last || 0 : 0) + 1;
+        tx.set(counterRef, { last: next }, { merge: true });
+        number = `R${String(next).padStart(3, "0")}/${year}`;
+      }
+      tx.update(ref, {
+        status: BOOKING_ACCEPTED,
+        bookingNumber: number,
+        clientRespondedAt: now,
+        acceptedAt: now,
+        acceptedVia: "online",
+        termsAccepted: { version: TERMS_VERSION, at: now, via: "online-wycena" },
+      });
+    });
+
+    const fresh = await ref.get();
+    return { quote: bookingQuoteToPublic(fresh) };
+  } catch (err) {
+    console.error("respondBookingQuoteWeb error:", err);
+    if (err instanceof HttpsError) throw err;
+    throw new HttpsError("internal", err.message || "Błąd serwera.");
+  }
+});
 
 /**
  * Formularz "Umów naprawę" z panelu webowego.
@@ -694,7 +826,19 @@ exports.lookupRepairByToken = onCall(
         throw new HttpsError("not-found", "Nie znaleziono zlecenia.");
       }
 
-      return repairToPublicData(repairsSnap.docs[0]);
+      const found = repairsSnap.docs[0];
+      const result = repairToPublicData(found);
+      const groupId = (found.data() || {}).groupId;
+      if (groupId) {
+        // Pozostałe urządzenia z tego samego zlecenia – z ich tokenami, żeby
+        // klient mógł je otworzyć (to ten sam klient, ten sam link z SMS-a)
+        const siblings = await db.collection("repairs").where("groupId", "==", groupId).limit(20).get();
+        result.group = siblings.docs
+          .filter((d) => d.id !== found.id)
+          .map((d) => ({ ...repairToPublicData(d), trackingToken: (d.data() || {}).trackingToken || "" }))
+          .sort((a, b) => a.itemIndex - b.itemIndex);
+      }
+      return result;
     } catch (err) {
       console.error("lookupRepairByToken error:", err);
 

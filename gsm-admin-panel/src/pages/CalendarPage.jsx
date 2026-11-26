@@ -74,7 +74,7 @@ export default function CalendarPage() {
   const bookingByDay = useMemo(() => {
     const map = {};
     bookings
-      .filter((b) => [BOOKING_STATUS.PENDING, BOOKING_STATUS.ACCEPTED].includes(b.status) && /^\d{4}-\d{2}-\d{2}$/.test(b.preferredDate || ''))
+      .filter((b) => [BOOKING_STATUS.PENDING, BOOKING_STATUS.QUOTED, BOOKING_STATUS.ACCEPTED].includes(b.status) && /^\d{4}-\d{2}-\d{2}$/.test(b.preferredDate || ''))
       .forEach((b) => { (map[b.preferredDate] = map[b.preferredDate] || []).push(b); });
     return map;
   }, [bookings]);

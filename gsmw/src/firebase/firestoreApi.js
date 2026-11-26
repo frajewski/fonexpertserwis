@@ -14,6 +14,8 @@ const createBookingRequestWebFn = httpsCallable(functions, 'createBookingRequest
 const createBuybackRequestWebFn = httpsCallable(functions, 'createBuybackRequestWeb');
 const respondToSlotWebFn = httpsCallable(functions, 'respondToSlotWeb');
 const acceptTermsWebFn = httpsCallable(functions, 'acceptTermsWeb');
+const getBookingQuoteWebFn = httpsCallable(functions, 'getBookingQuoteWeb');
+const respondBookingQuoteWebFn = httpsCallable(functions, 'respondBookingQuoteWeb');
 
 export const lookupRepairByToken = async (token) => {
   try {
@@ -130,6 +132,27 @@ export async function acceptTerms(repairId, phone, token, version) {
   try {
     const { data } = await acceptTermsWebFn({ repairId, phone: phone ? normalizePhone(phone) : undefined, token: token || undefined, version });
     return data?.termsAccepted || { version, at: new Date().toISOString() };
+  } catch (err) {
+    throw new Error(unwrapFunctionsError(err).message);
+  }
+}
+
+// Wycena rezerwacji (link /wycena/:token z SMS-a)
+export async function getBookingQuote(token) {
+  await ensureAnonymousAuth();
+  try {
+    const { data } = await getBookingQuoteWebFn({ token });
+    return data.quote;
+  } catch (err) {
+    throw new Error(unwrapFunctionsError(err).message);
+  }
+}
+
+export async function respondBookingQuote(token, accept, termsVersion) {
+  await ensureAnonymousAuth();
+  try {
+    const { data } = await respondBookingQuoteWebFn({ token, accept, termsVersion });
+    return data.quote;
   } catch (err) {
     throw new Error(unwrapFunctionsError(err).message);
   }

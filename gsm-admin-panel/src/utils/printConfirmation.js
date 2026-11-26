@@ -18,8 +18,14 @@ import { consentCss, consentLineHtml, serviceTermsText, intakeInfoHtml } from '.
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('pl-PL') : '—';
 
 // Treść dokumentu jako HTML – wspólna dla drukowania i udostępniania (PDF)
-export function buildRepairConfirmationHtml(repair, customer, shopSettings) {
-  const total = (repair.partsCost || 0) + (repair.serviceCost || 0);
+// group – wszystkie pozycje zlecenia z kilkoma urządzeniami (25/2026-1, -2…) albo null:
+// wtedy jedno potwierdzenie na całe zlecenie z tabelą urządzeń i sumą
+export function buildRepairConfirmationHtml(repair, customer, shopSettings, group = null) {
+  const items = Array.isArray(group) && group.length > 1 ? group : null;
+  const priceOf = (r) => (r.partsCost || 0) + (r.serviceCost || 0);
+  const total = items ? items.reduce((sum, r) => sum + priceOf(r), 0) : priceOf(repair);
+  const orderNumber = items ? repair.groupNumber : (repair.displayNumber || repair.id);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const trackingUrl = repair.trackingToken
     ? `${SHOP.clientUrl}/?token=${repair.trackingToken}`
     : null;
@@ -34,7 +40,7 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings) {
     <html>
       <head>
         <meta charset="utf-8" />
-        <title>Potwierdzenie #${repair.displayNumber || repair.id}</title>
+        <title>Potwierdzenie #${orderNumber}</title>
         <style>
           body { font-family: -apple-system, Helvetica, Arial, sans-serif; padding: 24px; color: #111; }
           .shopName { font-size: 18px; font-weight: 800; text-align: center; margin: 0; }
@@ -69,6 +75,10 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings) {
           .headerRow { position: relative; }
           .qrBox { position: absolute; top: 0; right: 0; text-align: center; width: 100px; }
           .qrLabel { font-size: 9px; color: #555; margin-top: 2px; }
+          .devTable { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+          .devTable th { text-align: left; font-size: 10.5px; text-transform: uppercase; color: #555; border-bottom: 1px solid #ccc; padding: 4px 6px; }
+          .devTable td { border-bottom: 1px solid #eee; padding: 6px; vertical-align: top; }
+          .devTable td.num, .devTable th.num { text-align: right; white-space: nowrap; }
           ${consentCss}
           @media print { @page { margin: 16mm; } }
         </style>
@@ -83,7 +93,7 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings) {
         <div class="divider"></div>
 
         <p class="title">POTWIERDZENIE PRZYJĘCIA URZĄDZENIA</p>
-        <p class="repairId">NR ZLECENIA: #${repair.displayNumber || repair.id}</p>
+        <p class="repairId">NR ZLECENIA: #${orderNumber}</p>
         ${repair.documentType ? `<p class="docType">${repair.documentType === 'Faktura' ? '📄 FAKTURA' : '🧾 PARAGON'}</p>` : ''}
 
         <div class="twoCol">
@@ -96,14 +106,23 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings) {
             ${row('Data przyjęcia', fmtDate(repair.createdAt))}
             ${row('Przyjął', shopSettings.shopName)}
           </div>
-          <div class="col">
+          ${items ? '' : `<div class="col">
             <p class="colTitle">URZĄDZENIE</p>
             ${row('Marka / Model', `${repair.brand} ${repair.model}`)}
             ${row('IMEI / S/N', repair.imei || '—')}
             ${row('Opis usterki', repair.description)}
             ${row('Wzór blokady', repair.screenLock || '[ ________________ ]')}
-          </div>
+          </div>`}
         </div>
+        ${items ? `
+          <div class="divider"></div>
+          <p class="colTitle">URZĄDZENIA (${items.length})</p>
+          <table class="devTable">
+            <thead><tr><th>Poz.</th><th>Marka / model</th><th>IMEI / S/N</th><th>Opis usterki</th><th>Blokada</th><th class="num">Cena</th></tr></thead>
+            <tbody>
+              ${items.map((r) => `<tr><td>-${r.itemIndex}</td><td>${esc(r.brand)} ${esc(r.model)}</td><td>${esc(r.imei || '—')}</td><td>${esc(r.description)}</td><td>${esc(r.screenLock || '______')}</td><td class="num">${priceOf(r)} zł</td></tr>`).join('')}
+            </tbody>
+          </table>` : ''}
 
         <div class="divider"></div>
         <p class="colTitle">KOSZTORYS</p>
@@ -128,9 +147,9 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings) {
   return html;
 }
 
-export function printRepairConfirmation(repair, customer, shopSettings) {
+export function printRepairConfirmation(repair, customer, shopSettings, group = null) {
   if (blockPrintInNativeApp()) return;
-  const html = buildRepairConfirmationHtml(repair, customer, shopSettings);
+  const html = buildRepairConfirmationHtml(repair, customer, shopSettings, group);
 
   // Otwiera nowe okno z dokumentem i wywołuje natywny dialog drukowania
   // przeglądarki – stamtąd użytkownik może wydrukować na drukarce albo
