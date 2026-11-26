@@ -528,6 +528,13 @@ exports.rejectEstimateWeb = onCall(
 const BOOKING_QUOTED = "Wycena wysłana";
 const BOOKING_ACCEPTED = "Zaakceptowany";
 const BOOKING_REJECTED = "Odrzucony";
+const QUOTE_VALID_HOURS = 48; // ważność wyceny – po tym czasie rezerwacja jest anulowana
+
+// Anulowanie po terminie + SMS do klienta: expireBookingQuotes w reviewSms.js
+// Termin ważności: quoteExpiresAt zapisany przez panel, a dla starszych wycen quotedAt + 48 h
+const quoteExpiresAt = (b) => b.quoteExpiresAt
+  || (b.quotedAt ? new Date(new Date(b.quotedAt).getTime() + QUOTE_VALID_HOURS * 3600e3).toISOString() : null);
+const isQuoteExpired = (b) => b.status === BOOKING_QUOTED && !!quoteExpiresAt(b) && new Date(quoteExpiresAt(b)).getTime() <= Date.now();
 
 async function findBookingByQuoteToken(token) {
   const clean = String(token || "").trim();
@@ -542,8 +549,12 @@ async function findBookingByQuoteToken(token) {
 // BIAŁA LISTA pól widocznych dla klienta (bez notatek wewnętrznych i zdjęć)
 function bookingQuoteToPublic(doc) {
   const b = doc.data() || {};
+  // Wygasła, a harmonogram jeszcze jej nie anulował – klient i tak widzi „wygasła”
+  const expired = isQuoteExpired(b) || !!b.quoteExpired;
   return {
-    status: b.status || "",
+    status: isQuoteExpired(b) ? BOOKING_REJECTED : (b.status || ""),
+    quoteExpired: expired,
+    quoteExpiresAt: quoteExpiresAt(b),
     brand: b.brand || "",
     model: b.model || "",
     deviceType: b.deviceType || "",
@@ -594,9 +605,15 @@ exports.respondBookingQuoteWeb = onCall({ region: "us-central1" }, async (reques
       const snap = await tx.get(ref);
       const b = snap.data() || {};
       if (b.status !== BOOKING_QUOTED) {
-        throw new HttpsError("failed-precondition", "Odpowiedź na tę wycenę została już zapisana.");
+        throw new HttpsError("failed-precondition", b.quoteExpired
+          ? "Wycena wygasła. Zadzwoń do nas, a przygotujemy nową."
+          : "Odpowiedź na tę wycenę została już zapisana.");
       }
       const now = new Date().toISOString();
+      if (isQuoteExpired(b)) {
+        tx.update(ref, { status: BOOKING_REJECTED, quoteExpired: true, expiredAt: now });
+        return;
+      }
       if (!accept) {
         tx.update(ref, { status: BOOKING_REJECTED, declinedByClient: true, clientRespondedAt: now });
         return;
@@ -619,6 +636,9 @@ exports.respondBookingQuoteWeb = onCall({ region: "us-central1" }, async (reques
     });
 
     const fresh = await ref.get();
+    if (fresh.data().quoteExpired && accept) {
+      throw new HttpsError("failed-precondition", "Wycena wygasła (była ważna 48 godzin). Zadzwoń do nas, a przygotujemy nową.");
+    }
     return { quote: bookingQuoteToPublic(fresh) };
   } catch (err) {
     console.error("respondBookingQuoteWeb error:", err);

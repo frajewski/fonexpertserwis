@@ -292,7 +292,8 @@ exports.pushOnBookingQuoteAnswered = onDocumentUpdated({ document: "bookingReque
   const accepted = after.status === "Zaakceptowany";
   const staff = await getUserIdsByRoles(STAFF_ROLES);
   await notifyOnce(event, staff, {
-    title: accepted ? `Klient przyjął wycenę ${after.bookingNumber || ""}`.trim() : "Klient zrezygnował z wyceny",
+    title: accepted ? `Klient przyjął wycenę ${after.bookingNumber || ""}`.trim()
+      : after.quoteExpired ? "Wycena wygasła – rezerwacja anulowana" : "Klient zrezygnował z wyceny",
     body: [deviceLabel(after), after.estimatedPrice ? `${after.estimatedPrice} zł` : "", accepted && after.depositRequired ? "czeka na zadatek" : ""].filter(Boolean).join(" · "),
   }, { type: "booking", bookingId: event.params.bookingId });
 });

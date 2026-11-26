@@ -62,14 +62,19 @@ async function nextBookingNumber() {
 // Losowy token linku do wyceny (32 znaki hex)
 const newQuoteToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
 const quoteUrl = (token) => `${SHOP.clientUrl}/wycena/${token}`;
-const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 864e5) : 0);
+// Wycena jest ważna 48 h – potem funkcja expireBookingQuotes anuluje rezerwację
+const QUOTE_VALID_HOURS = 48;
+const quoteExpiry = (b) => b.quoteExpiresAt
+  || (b.quotedAt ? new Date(new Date(b.quotedAt).getTime() + QUOTE_VALID_HOURS * 3600e3).toISOString() : null);
+const hoursLeft = (b) => (quoteExpiry(b) ? Math.max(0, Math.ceil((new Date(quoteExpiry(b)).getTime() - Date.now()) / 3600e3)) : null);
+const fmtUntil = (iso) => new Date(iso).toLocaleString('pl-PL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-function quoteSmsText(b, { price, note, deposit, token }) {
+function quoteSmsText(b, { price, note, deposit, token, expiresAt }) {
   return [
     `Dzień dobry! Wycena naprawy ${deviceName(b) || 'urządzenia'}: ${price} zł.`,
     note,
     deposit ? `Rezerwacja terminu wymaga zadatku ${deposit} zł.` : '',
-    `Potwierdź wycenę: ${quoteUrl(token)}`,
+    `Potwierdź wycenę${expiresAt ? ` do ${fmtUntil(expiresAt)}` : ' w ciągu 48 h'}: ${quoteUrl(token)}`,
     SHOP.name,
   ].filter(Boolean).join(' ');
 }
@@ -171,12 +176,14 @@ export default function BookingsPage() {
   // Wycena do akceptacji przez klienta (link w SMS-ie)
   const handleQuote = (b) => withBusy(b.id, async () => {
     const d = draft(b.id);
-    const price = toNumber(d.price);
+    const price = toNumber(d.price) || (b.quoteExpired ? b.estimatedPrice : 0);
     if (price <= 0) { alert('Podaj cenę naprawy – to ona trafia do klienta do akceptacji.'); return; }
-    const deposit = d.depositRequired ? toNumber(d.deposit) : 0;
-    if (d.depositRequired && deposit <= 0) { alert('Podaj kwotę zadatku albo odznacz „Wymagaj zadatku”.'); return; }
-    const note = d.note.trim();
+    const deposit = b.quoteExpired && !toNumber(d.price) ? (b.depositAmount || 0) : (d.depositRequired ? toNumber(d.deposit) : 0);
+    if (!b.quoteExpired && d.depositRequired && deposit <= 0) { alert('Podaj kwotę zadatku albo odznacz „Wymagaj zadatku”.'); return; }
+    const note = d.note.trim() || (b.quoteExpired ? b.adminNote || '' : '');
     const token = b.quoteToken || newQuoteToken();
+    const quotedAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + QUOTE_VALID_HOURS * 3600e3).toISOString();
     await updateBooking(b.id, {
       status: BOOKING_STATUS.QUOTED,
       quoteToken: token,
@@ -185,13 +192,16 @@ export default function BookingsPage() {
       depositRequired: deposit > 0,
       depositAmount: deposit,
       depositPaidAt: null,
-      quotedAt: new Date().toISOString(),
+      quotedAt,
+      quoteExpiresAt: expiresAt,
+      quoteExpired: false,
+      declinedByClient: false,
     });
-    await offerSms(b, quoteSmsText(b, { price, note, deposit, token }));
+    await offerSms(b, quoteSmsText(b, { price, note, deposit, token, expiresAt }));
   })();
 
   const handleQuoteResend = (b) => withBusy(b.id, async () => {
-    await offerSms(b, quoteSmsText(b, { price: b.estimatedPrice, note: b.adminNote, deposit: b.depositAmount, token: b.quoteToken }));
+    await offerSms(b, quoteSmsText(b, { price: b.estimatedPrice, note: b.adminNote, deposit: b.depositAmount, token: b.quoteToken, expiresAt: quoteExpiry(b) }));
   })();
 
   // Klient potwierdził telefonicznie albo osobiście – przyjmujemy bez kliknięcia w link
@@ -312,8 +322,12 @@ export default function BookingsPage() {
                 <div className="bk-row-right">
                   <span className={`bk-badge bk-badge-${tone}`}>{BOOKING_STATUS_ICONS[b.status]} {b.status}</span>
                   {depositPending && b.status === BOOKING_STATUS.ACCEPTED && <span className="bk-badge bk-badge-wait">💰 czeka na zadatek</span>}
-                  {b.status === BOOKING_STATUS.QUOTED && daysSince(b.quotedAt) >= 2 && <span className="bk-badge bk-badge-warn">bez odpowiedzi {daysSince(b.quotedAt)} dni</span>}
+                  {b.status === BOOKING_STATUS.QUOTED && hoursLeft(b) !== null && (
+                    <span className={`bk-badge ${hoursLeft(b) <= 12 ? 'bk-badge-warn' : 'bk-badge-info'}`}>⏱ ważna jeszcze {hoursLeft(b)} h</span>
+                  )}
                   {b.declinedByClient && <span className="bk-badge bk-badge-warn">klient zrezygnował</span>}
+                  {b.quoteExpired && <span className="bk-badge bk-badge-warn">wycena wygasła</span>}
+                  {b.quoteExpired && b.expiredSmsFailed && <span className="bk-badge bk-badge-warn">SMS o anulowaniu nie wyszedł</span>}
                   <span className="bk-date">{fmtDate(b.createdAt)}</span>
                 </div>
               </div>
@@ -342,7 +356,8 @@ export default function BookingsPage() {
                     {b.quotedAt && (
                       <Detail label="Wycena wysłana">
                         {fmtDateTime(b.quotedAt)}
-                        {b.status === BOOKING_STATUS.QUOTED && <> · <strong className="bk-wait">czeka na klienta</strong></>}
+                        {b.status === BOOKING_STATUS.QUOTED && <> · <strong className="bk-wait">czeka na klienta, ważna do {fmtUntil(quoteExpiry(b))}</strong></>}
+                        {b.quoteExpired && <> · <strong className="bk-wait">wygasła {b.expiredAt ? fmtDateTime(b.expiredAt) : ''} – rezerwacja anulowana</strong></>}
                         {b.acceptedVia === 'online' && <> · <strong className="bk-ok">przyjęta online {fmtDateTime(b.clientRespondedAt)}</strong></>}
                         {b.acceptedVia === 'telefon' && <> · <strong className="bk-ok">potwierdzona telefonicznie</strong></>}
                         {b.declinedByClient && <> · <strong className="bk-wait">klient zrezygnował {fmtDateTime(b.clientRespondedAt)}</strong></>}
@@ -404,8 +419,9 @@ export default function BookingsPage() {
                   {b.status === BOOKING_STATUS.QUOTED && (
                     <div className="bk-actions">
                       <p className="bk-hint">
-                        Klient dostał link do wyceny. Po akceptacji dostaniesz powiadomienie, a rezerwacja dostanie numer
-                        i przejdzie do „Zaakceptowany” {b.depositRequired ? '(dalej: zadatek)' : ''}.
+                        Klient dostał link do wyceny, ważny do {fmtUntil(quoteExpiry(b))}. Po akceptacji dostaniesz powiadomienie,
+                        a rezerwacja dostanie numer i przejdzie do „Zaakceptowany” {b.depositRequired ? '(dalej: zadatek)' : ''}.
+                        Bez odpowiedzi w 48 h rezerwacja anuluje się sama.
                       </p>
                       <textarea
                         className="bk-note"
@@ -429,6 +445,14 @@ export default function BookingsPage() {
                       )}
                       <button className="bk-btn-primary" disabled={busy} onClick={() => handleConvert(b)}>
                         {busy ? 'Chwila…' : '🔧 Utwórz zlecenie naprawy'}
+                      </button>
+                    </div>
+                  )}
+
+                  {b.status === BOOKING_STATUS.REJECTED && b.quoteExpired && (
+                    <div className="bk-actions-row bk-actions-wrap">
+                      <button className="bk-btn-primary" disabled={busy} onClick={() => handleQuote(b)}>
+                        {busy ? 'Zapisuję…' : `↻ Wyślij tę samą wycenę ponownie (${b.estimatedPrice} zł, nowe 48 h)`}
                       </button>
                     </div>
                   )}

@@ -244,6 +244,74 @@ exports.sendSmsToCustomer = onCall(
 
 
 // ------------------------------------------------------------
+//  Wygasłe wyceny rezerwacji (co godzinę)
+//  Wycena bez odpowiedzi klienta po 48 h → status „Odrzucony”,
+//  quoteExpired: true, a klient dostaje SMS o anulowaniu (bez numerów
+//  z listy STOP). Statusy i 48 h muszą się zgadzać z index.js
+//  (BOOKING_QUOTED, QUOTE_VALID_HOURS) i panelem (BookingsPage.jsx).
+// ------------------------------------------------------------
+const BOOKING_QUOTED = "Wycena wysłana";
+const BOOKING_REJECTED = "Odrzucony";
+const QUOTE_VALID_MS = 48 * 60 * 60 * 1000;
+const SHOP_PHONE = "739 696 665";
+
+const bookingQuoteExpiry = (b) => b.quoteExpiresAt
+  || (b.quotedAt ? new Date(new Date(b.quotedAt).getTime() + QUOTE_VALID_MS).toISOString() : null);
+
+const expiredQuoteText = (b) => {
+  const device = [b.brand, b.model].filter(Boolean).join(" ") || "urządzenia";
+  return `Dzień dobry! Wycena naprawy ${device} wygasła (była ważna 48 h), rezerwacja została anulowana. `
+    + `Jeśli nadal chcesz naprawić urządzenie, zadzwoń: ${SHOP_PHONE}. Fonexpert`;
+};
+
+exports.expireBookingQuotes = onSchedule(
+  {
+    schedule: "every 60 minutes",
+    timeZone: "Europe/Warsaw",
+    region: "us-central1",
+    secrets: [SMSGATE_USER, SMSGATE_PASS],
+  },
+  async () => {
+    const snap = await db.collection("bookingRequests").where("status", "==", BOOKING_QUOTED).get();
+    const nowMs = Date.now();
+    const expired = snap.docs.filter((d) => {
+      const at = bookingQuoteExpiry(d.data() || {});
+      return at && new Date(at).getTime() <= nowMs;
+    });
+
+    for (const d of expired) {
+      const b = d.data() || {};
+      const now = new Date().toISOString();
+      // Najpierw status (transakcja – klient mógł właśnie zaakceptować), potem SMS
+      const changed = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(d.ref);
+        if ((fresh.data() || {}).status !== BOOKING_QUOTED) return false;
+        tx.update(d.ref, { status: BOOKING_REJECTED, quoteExpired: true, expiredAt: now });
+        return true;
+      });
+      if (!changed) continue;
+
+      const to = toE164PL(b.customerPhone || "");
+      if (!to) continue;
+      if (await isOptedOut(to)) {
+        console.log(`expireBookingQuotes: ${d.id} – numer na liście STOP, bez SMS`);
+        continue;
+      }
+      const text = expiredQuoteText(b);
+      try {
+        await sendViaGateway(SMSGATE_USER.value(), SMSGATE_PASS.value(), to, text);
+        await logSms("bookingRequests", d.id, { kind: "booking-expired", text, phone: to, by: "automat" });
+      } catch (err) {
+        // Bramka offline – rezerwacja i tak jest anulowana; SMS można wysłać ręcznie
+        console.error(`expireBookingQuotes: SMS dla ${d.id} nie wyszedł:`, err.message);
+        await d.ref.update({ expiredSmsFailed: true }).catch(() => {});
+      }
+    }
+    if (expired.length) console.log(`expireBookingQuotes: anulowano ${expired.length}`);
+  }
+);
+
+// ------------------------------------------------------------
 //  Status bramki (panel admina): kiedy telefon z bramką był ostatnio
 //  online i ile wiadomości czeka / się nie udało w ostatniej dobie.
 // ------------------------------------------------------------

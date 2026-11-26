@@ -13,6 +13,7 @@ import { usePageMeta } from '../utils/seo';
 import './QuotePage.css';
 
 const fmtPrice = (n) => `${Number(n).toLocaleString('pl-PL')} zł`;
+const fmtUntil = (iso) => new Date(iso).toLocaleString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const fmtDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '')
   ? new Date(`${v}T12:00:00`).toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })
   : '');
@@ -93,6 +94,7 @@ export default function QuotePage() {
               <dl className="qp-facts">
                 {quote.preferredDate && <><dt>Twój preferowany termin</dt><dd>{fmtDay(quote.preferredDate)}</dd></>}
                 {quote.depositRequired && <><dt>Zadatek</dt><dd>{fmtPrice(quote.depositAmount)} — zaliczany na poczet ceny</dd></>}
+                {pending && quote.quoteExpiresAt && <><dt>Wycena ważna do</dt><dd>{fmtUntil(quote.quoteExpiresAt)}</dd></>}
               </dl>
             </section>
 
@@ -151,8 +153,12 @@ export default function QuotePage() {
             {declined && (
               <section className="ui-card ui-card-pad qp-card qp-done">
                 <span className="ui-icon-tile"><IconX size={22} /></span>
-                <h2>{quote.declinedByClient ? 'Rezygnacja zapisana' : 'Zgłoszenie zostało zamknięte'}</h2>
-                <p>Jeśli zmienisz zdanie albo masz pytania, zadzwoń: <a href={SHOP.phoneHref}>{SHOP.phone}</a>.</p>
+                <h2>{quote.quoteExpired ? 'Wycena wygasła' : quote.declinedByClient ? 'Rezygnacja zapisana' : 'Zgłoszenie zostało zamknięte'}</h2>
+                <p>
+                  {quote.quoteExpired ? 'Wycena była ważna 48 godzin i rezerwacja została anulowana. ' : ''}
+                  {quote.quoteExpired ? 'Chcesz jednak naprawić urządzenie? Zadzwoń' : 'Jeśli zmienisz zdanie albo masz pytania, zadzwoń'}: <a href={SHOP.phoneHref}>{SHOP.phone}</a>
+                  {quote.quoteExpired && <> albo <Link to="/umow-naprawe">wyślij nowe zgłoszenie</Link></>}.
+                </p>
               </section>
             )}
 
