@@ -301,3 +301,22 @@
 /* Oferta na stronie klienta */
 .td-web-box { border: 1.5px dashed var(--line); border-radius: var(--radius-md, 12px); padding: 10px 12px; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 8px; }
 .td-web-hint { margin: 0; font-size: 12px; color: var(--ink-faint); line-height: 1.45; }
+
+/* Części do telefonu ze skupu: na wąskim ekranie ilość i „Dodaj” w drugiej linii */
+.td-add-part-row select.td-input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+.td-add-part-row .td-btn-ghost { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 600px) {
+  .td-add-part-row { flex-wrap: wrap; }
+  .td-add-part-row select.td-input { flex: 1 1 100%; }
+  .td-add-part-row .td-add-part-qty { width: 80px; }
+  .td-add-part-row .td-btn-ghost { min-height: 44px; }
+  .td-add-part-qty + .td-btn-ghost { flex: 1; }
+}
+
+/* Kolumny siatki nie mogą się rozpychać ponad ekran przez długą treść
+   (np. nazwy części w liście) – „1fr” = minmax(auto, 1fr), stąd minmax(0, …) */
+.td-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+.td-main, .td-side { min-width: 0; }
+@media (max-width: 860px) {
+  .td-layout { grid-template-columns: minmax(0, 1fr); }
+}

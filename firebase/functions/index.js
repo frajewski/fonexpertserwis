@@ -123,6 +123,18 @@ async function assertPhoneMatchesRepair(repair, inputPhone) {
 }
 
 
+// Format tokenu śledzenia (nowe: hex-hex 16+16, stare: base36-base36). Zły format
+// odrzucamy bez zapytania do bazy. Musi się zgadzać z TRACKING_TOKEN_RE
+// w packages/shared-core/src/utils/trackingToken.js.
+const TRACKING_TOKEN_RE = /^[a-z0-9]{4,16}-[a-z0-9]{4,16}$/;
+const cleanTrackingToken = (token) => {
+  const clean = String(token || "").trim();
+  if (!TRACKING_TOKEN_RE.test(clean)) {
+    throw new HttpsError("not-found", "Nie znaleziono zlecenia.");
+  }
+  return clean;
+};
+
 /**
  * Znajduje zlecenie do decyzji o kosztorysie: albo po tokenie z linku
  * śledzenia (klient klika w link z SMS-a), albo po repairId + telefonie
@@ -130,7 +142,7 @@ async function assertPhoneMatchesRepair(repair, inputPhone) {
  */
 async function resolveRepairForDecision({ repairId, phone, token, checkEstimate = true }) {
   if (token) {
-    const cleanToken = String(token).trim();
+    const cleanToken = cleanTrackingToken(token);
     const snap = await db
       .collection("repairs")
       .where("trackingToken", "==", cleanToken)
@@ -834,7 +846,7 @@ exports.lookupRepairByToken = onCall(
         throw new HttpsError("invalid-argument", "Brakuje tokenu śledzenia.");
       }
 
-      const cleanToken = String(token).trim();
+      const cleanToken = cleanTrackingToken(token);
 
       const repairsSnap = await db
         .collection("repairs")

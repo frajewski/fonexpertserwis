@@ -354,3 +354,23 @@
 .rd-group-item-on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); cursor: default; }
 .rd-group-num { font-family: var(--font-mono); font-weight: 700; color: var(--ink-soft); min-width: 26px; }
 .rd-group-name { flex: 1; min-width: 0; font-weight: 600; }
+
+/* Części do zlecenia: lista z długimi nazwami nie może wypychać ilości
+   i „Dodaj” poza ekran telefonu – na wąskim ekranie druga linia */
+.rd-add-part-row select.rd-cost-edit-input { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+.rd-add-part-row .rd-btn-ghost { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 600px) {
+  .rd-add-part-row { flex-wrap: wrap; }
+  .rd-add-part-row select.rd-cost-edit-input { flex: 1 1 100%; }
+  .rd-add-part-row .rd-add-part-qty { width: 80px; }
+  .rd-add-part-row .rd-btn-ghost { min-height: 44px; }
+  .rd-add-part-qty + .rd-btn-ghost { flex: 1; }
+}
+
+/* Kolumny siatki nie mogą się rozpychać ponad ekran przez długą treść
+   (np. nazwy części w liście) – „1fr” = minmax(auto, 1fr), stąd minmax(0, …) */
+.rd-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+.rd-main, .rd-side { min-width: 0; }
+@media (max-width: 860px) {
+  .rd-layout { grid-template-columns: minmax(0, 1fr); }
+}
