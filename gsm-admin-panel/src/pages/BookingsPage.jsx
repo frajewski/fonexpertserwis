@@ -24,7 +24,7 @@ import { useNavigate } from 'react-router-dom';
 import { doc, runTransaction } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase/firebaseConfig';
-import StoragePhotos, { storagePhotoUrls } from '../components/StoragePhotos';
+import StoragePhotos from '../components/StoragePhotos';
 import useStore from '../store/useStore';
 import { BOOKING_STATUS, BOOKING_STATUS_ICONS } from '../constants/bookingStatuses';
 import STATUS from '../constants/statuses';
@@ -111,8 +111,7 @@ export default function BookingsPage() {
   const isAdmin = useStore((s) => s.currentUser?.role === 'admin');
   const getUserById = useStore((s) => s.getUserById);
   const customers = useStore((s) => s.getCustomers());
-  const addWalkInCustomer = useStore((s) => s.addWalkInCustomer);
-  const addRepair = useStore((s) => s.addRepair);
+  const convertBookingToRepair = useStore((s) => s.convertBookingToRepair);
 
   const [openId, setOpenId] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -246,37 +245,50 @@ export default function BookingsPage() {
     if (b.depositRequired && !b.depositPaidAt
       && !window.confirm('Zadatek nie jest oznaczony jako wpłacony. Utworzyć zlecenie mimo to?')) return;
     if (!window.confirm('Utworzyć zlecenie naprawy z tej rezerwacji?')) return;
-    let customerId = b.customerId;
+    // Klient: istniejący (konto albo ten sam telefon) lub nowy „z ulicy” – nowego tworzy
+    // dopiero transakcja razem ze zleceniem, żeby przy błędzie nie zostawał osierocony.
+    let customerId = b.customerId || null;
     if (!customerId) {
       const phone = normalizePhone(b.customerPhone);
-      const existing = phone ? customers.find((c) => normalizePhone(c.phone) === phone) : null;
-      customerId = existing?.id
-        || (await addWalkInCustomer({ name: b.customerName || 'Klient', phone: b.customerPhone || '', email: '' })).id;
+      customerId = (phone ? customers.find((c) => normalizePhone(c.phone) === phone) : null)?.id || null;
     }
-    const photoUrls = await storagePhotoUrls(b.photoPaths);
-    const issueText = b.needsDiagnosis ? 'Diagnoza' : (b.issues || []).join(', ');
-    const repair = await addRepair({
-      customerId,
-      customerName: b.customerName || '',
-      customerPhone: b.customerPhone || '',
-      bookingId: b.id,
-      brand: b.brand,
-      model: b.model || '',
-      imei: '',
-      description: [issueText, b.description, b.bookingNumber && `(rezerwacja ${b.bookingNumber})`].filter(Boolean).join(' — '),
-      status: STATUS.ACCEPTED,
-      photos: [],
-      repairPhotos: photoUrls,
-      partsCost: 0,
-      serviceCost: b.estimatedPrice || 0,
-      deposit: b.depositPaidAt ? (b.depositAmount || 0) : 0,
-      estimateAccepted: b.estimatedPrice > 0 ? true : null,
-      screenLock: '',
-      documentType: '',
-      customerNip: '',
-    });
-    await updateBooking(b.id, { status: BOOKING_STATUS.CONVERTED, linkedRepairId: repair.id, customerId });
-    navigate(`/zlecenia/${repair.id}`);
+    // Dane zlecenia budowane ze świeżej rezerwacji odczytanej w transakcji
+    const buildRepairData = (bk, cid) => {
+      const issueText = bk.needsDiagnosis ? 'Diagnoza' : (bk.issues || []).join(', ');
+      return {
+        customerId: cid,
+        customerName: bk.customerName || '',
+        customerPhone: bk.customerPhone || '',
+        bookingId: bk.id,
+        brand: bk.brand,
+        model: bk.model || '',
+        imei: '',
+        description: [issueText, bk.description, bk.bookingNumber && `(rezerwacja ${bk.bookingNumber})`].filter(Boolean).join(' — '),
+        status: STATUS.ACCEPTED,
+        photos: [],
+        repairPhotos: (bk.photoPaths || []).slice(0, 5),
+        partsCost: 0,
+        serviceCost: bk.estimatedPrice || 0,
+        deposit: bk.depositPaidAt ? (bk.depositAmount || 0) : 0,
+        estimateAccepted: bk.estimatedPrice > 0 ? true : null,
+        ...(bk.termsAccepted?.version && bk.termsAccepted?.at ? { termsAccepted: bk.termsAccepted } : {}),
+        screenLock: '',
+        documentType: '',
+        customerNip: '',
+      };
+    };
+    try {
+      const repair = await convertBookingToRepair({
+        bookingId: b.id,
+        customerId,
+        walkIn: customerId ? null : { name: b.customerName || 'Klient', phone: b.customerPhone || '', email: '' },
+        buildRepairData,
+      });
+      navigate(`/zlecenia/${repair.id}`);
+    } catch (err) {
+      console.error('Konwersja rezerwacji nie powiodła się:', err);
+      window.alert(err?.message || 'Nie udało się utworzyć zlecenia. Spróbuj ponownie – dane nie zostały zapisane częściowo.');
+    }
   })();
 
   return (

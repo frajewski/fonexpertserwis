@@ -714,6 +714,12 @@ exports.createBookingRequestWeb = onCall(
       if (data.acceptTerms !== true) {
         throw new HttpsError("invalid-argument", "Zaakceptuj zasady rezerwacji i zadatku.");
       }
+      // Wersja regulaminu, którą klient widział w formularzu. Brak pola = starsza
+      // wersja portalu (zgłoszenie bez wersji); inna niż aktualna = strona sprzed zmiany.
+      const termsVersion = String(data.termsVersion || "");
+      if (termsVersion && termsVersion !== TERMS_VERSION) {
+        throw new HttpsError("failed-precondition", "Regulamin został zaktualizowany. Odśwież stronę i zaakceptuj aktualną wersję.");
+      }
       if (!description && issues.length === 0 && !needsDiagnosis) {
         throw new HttpsError(
           "invalid-argument",
@@ -734,6 +740,7 @@ exports.createBookingRequestWeb = onCall(
         issues,
         needsDiagnosis,
         termsAcceptedAt: new Date().toISOString(),
+        ...(termsVersion ? { termsAccepted: { version: termsVersion, at: new Date().toISOString(), via: "online-rezerwacja" } } : {}),
         preferredDate,
         status: "Oczekuje", // BOOKING_STATUS.PENDING – musi się zgadzać z constants/bookingStatuses.js,
         // inaczej panel admina (BookingsPage.jsx) nie rozpoznaje statusu i nie pokazuje

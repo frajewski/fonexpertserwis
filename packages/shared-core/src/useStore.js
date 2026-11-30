@@ -35,6 +35,7 @@ export function createUseStore({ db, auth, app, getFunctions, httpsCallable }) {
     addWalkInCustomer: dbAddWalkInCustomer,
     mergeWalkInIntoFirebaseAccount: dbMergeWalkIn,
     addRepair: dbAddRepair,
+    convertBookingToRepair: dbConvertBookingToRepair,
     addRepairGroup: dbAddRepairGroup,
     getRepairGroup: dbGetRepairGroup,
     updateRepair: dbUpdateRepair,
@@ -331,29 +332,11 @@ export function createUseStore({ db, auth, app, getFunctions, httpsCallable }) {
     updateBooking: async (id, changes) => dbUpdateBooking(id, changes),
     deleteBooking: async (id) => dbDeleteBooking(id),
 
-    convertBookingToRepair: async (bookingId) => {
-      const booking = get().bookings.find((b) => b.id === bookingId);
-      if (!booking) return null;
-
-      const newRepair = await get().addRepair({
-        customerId: booking.customerId,
-        brand: booking.brand,
-        model: booking.model,
-        imei: '',
-        description: booking.description,
-        status: STATUS.ACCEPTED,
-        photos: [],
-        partsCost: 0,
-        serviceCost: booking.estimatedPrice || 0,
-        estimateAccepted: booking.estimatedPrice > 0 ? true : null,
-      });
-
-      await get().updateBooking(bookingId, {
-        status: BOOKING_STATUS.CONVERTED,
-        linkedRepairId: newRepair.id,
-      });
-
-      return newRepair;
+    // Konwersja rezerwacji na zlecenie w jednej transakcji i idempotentnie
+    // (patrz firestoreDb.convertBookingToRepair)
+    convertBookingToRepair: async (params) => {
+      const changedBy = get().currentUser?.name;
+      return dbConvertBookingToRepair({ ...params, changedBy });
     },
 
     getVisibleBookings: () => get().bookings,

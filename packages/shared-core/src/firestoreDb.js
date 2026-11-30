@@ -213,6 +213,88 @@ export function createFirestoreDb(db) {
     return { id: docRef.id, ...repairData, displayNumber, trackingToken, trackingUrl, createdAt: nowIso };
   };
 
+  // Konwersja rezerwacji na zlecenie w JEDNEJ transakcji (zadanie 3).
+  // Zapis licznika numerów, zlecenia, ewentualnego klienta „z ulicy” i zmiany
+  // statusu rezerwacji dzieje się razem albo wcale. Idempotencja: rezerwacja
+  // z linkedRepairId zwraca istniejące zlecenie (alreadyConverted: true) i nie
+  // tworzy kolejnego, więc ponowienie po błędzie i podwójne kliknięcie nie
+  // robią duplikatu ani nie zużywają numeru.
+  //   customerId   – id istniejącego klienta (albo null)
+  //   walkIn       – { name, phone, email } klienta do utworzenia, gdy brak customerId
+  //   buildRepairData(booking, customerId) – dane zlecenia zbudowane ze ŚWIEŻEJ
+  //                  rezerwacji odczytanej w transakcji
+  const convertBookingToRepair = async ({ bookingId, customerId = null, walkIn = null, buildRepairData, changedBy = null }) => {
+    if (!bookingId || typeof buildRepairData !== 'function') throw new Error('Brak danych do konwersji rezerwacji.');
+    const bookingRef = doc(db, 'bookingRequests', bookingId);
+    const year = new Date().getFullYear();
+    const counterRef = doc(db, 'counters', String(year));
+    const repairRef = doc(collection(db, 'repairs'));
+    const customerRef = !customerId && walkIn ? doc(collection(db, 'users')) : null;
+
+    return runTransaction(db, async (tx) => {
+      // Wszystkie odczyty przed zapisami
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) throw new Error('Rezerwacja nie istnieje.');
+      const booking = { id: bookingSnap.id, ...bookingSnap.data() };
+
+      if (booking.linkedRepairId) {
+        const linkedSnap = await tx.get(doc(db, 'repairs', booking.linkedRepairId));
+        if (!linkedSnap.exists()) {
+          throw new Error('Rezerwacja jest już przekształcona, ale powiązane zlecenie nie istnieje. Sprawdź zlecenia przed ponowną konwersją.');
+        }
+        return { id: linkedSnap.id, ...linkedSnap.data(), alreadyConverted: true };
+      }
+      if (booking.status !== BOOKING_STATUS.ACCEPTED) {
+        throw new Error('Rezerwację można przekształcić w zlecenie tylko w statusie „Zaakceptowany”.');
+      }
+      const counterSnap = await tx.get(counterRef);
+
+      const nowIso = new Date().toISOString();
+      const next = (counterSnap.exists() ? counterSnap.data().count : 0) + 1;
+      const displayNumber = `${next}/${year}`;
+      const trackingToken = generateTrackingToken();
+      const trackingUrl = `${WEB_PANEL_URL}/?token=${trackingToken}`;
+
+      let finalCustomerId = customerId;
+      if (customerRef) {
+        tx.set(customerRef, {
+          role: 'customer',
+          name: walkIn.name,
+          phone: walkIn.phone || '',
+          email: walkIn.email || '',
+          emailLower: (walkIn.email || '').trim().toLowerCase(),
+          password: null,
+          approved: true,
+          isWalkIn: true,
+        });
+        finalCustomerId = customerRef.id;
+      }
+      if (!finalCustomerId) throw new Error('Brak klienta dla zlecenia.');
+
+      const repairData = buildRepairData(booking, finalCustomerId);
+      const fields = {
+        ...repairData,
+        displayNumber,
+        trackingToken,
+        trackingUrl,
+        createdAt: repairData.createdAt || nowIso,
+        statusUpdatedAt: nowIso,
+        createdAtServer: serverTimestamp(),
+        history: [{ date: nowIso, status: repairData.status || STATUS.ACCEPTED, changedBy: changedBy || 'System' }],
+      };
+
+      tx.set(counterRef, { count: next }, { merge: true });
+      tx.set(repairRef, fields);
+      tx.update(bookingRef, {
+        status: BOOKING_STATUS.CONVERTED,
+        linkedRepairId: repairRef.id,
+        customerId: finalCustomerId,
+      });
+
+      return { id: repairRef.id, ...repairData, displayNumber, trackingToken, trackingUrl, createdAt: fields.createdAt, alreadyConverted: false };
+    });
+  };
+
   // Kilka urządzeń jednego klienta pod jednym numerem: 25/2026-1, 25/2026-2…
   // Każde urządzenie to osobny dokument repairs (własny status, cena, gwarancja,
   // token śledzenia) z polami grupy: groupId, groupNumber („25/2026”),
@@ -561,7 +643,7 @@ export function createFirestoreDb(db) {
     getUserById, findWalkInByEmail, adminAlreadyExists, addUser, getCustomers, getWorkers,
     getAllUsers, subscribeToUsers, updateUserRole, updateUser, deleteUser, addWalkInCustomer, mergeWalkInIntoFirebaseAccount,
     // repairs
-    getRepairById, getRepairsByCustomer, addRepair, addRepairGroup, getRepairGroup, updateRepair, deleteRepair,
+    getRepairById, getRepairsByCustomer, addRepair, convertBookingToRepair, addRepairGroup, getRepairGroup, updateRepair, deleteRepair,
     subscribeToRepairs, getRepairsHistoryPage,
     // phones
     getPhoneById, addPhone, updatePhone, deletePhone, subscribeToPhones,

@@ -16,6 +16,7 @@ import {
   IconInfo, IconCall, IconChevron, IconBox, IconShield,
 } from '../layout/icons';
 import { modelsFor } from '../data/models';
+import { REGULAMIN_VERSION } from '../data/regulamin';
 import { priceFor, PRICE_NOTE, ISSUE_PRICE_LABEL } from '../data/prices';
 import './BookingPage.css';
 import { usePageMeta } from '../utils/seo';
@@ -148,6 +149,7 @@ export default function BookingPage() {
         issues: form.issues, needsDiagnosis: form.needsDiagnosis,
         description: form.description, preferredDate: form.preferredDate,
         acceptTerms: form.acceptTerms,
+        termsVersion: REGULAMIN_VERSION,
       });
       setDone(true);
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
