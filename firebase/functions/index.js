@@ -70,8 +70,13 @@ function repairToPublicData(doc) {
       data.createdAt ||
       data.createdAtServer?.toDate?.()?.toISOString?.() ||
       null,
-    partsCost: Number(data.partsCost || 0),
-    serviceCost: Number(data.serviceCost || 0),
+    // Klient widzi tylko cenę łączną. Rozbicie na koszt części i usługę (marżę) to
+    // dane wewnętrzne serwisu i nie opuszczają funkcji. partsCost/serviceCost
+    // zostają w odpowiedzi tylko dla starszych wersji portalu w pamięci
+    // przeglądarek (suma bez zmian: części 0, usługa = cena łączna).
+    totalCost: Number(data.partsCost || 0) + Number(data.serviceCost || 0),
+    partsCost: 0,
+    serviceCost: Number(data.partsCost || 0) + Number(data.serviceCost || 0),
     estimateAccepted: data.estimateAccepted ?? null,
     // Akceptacja regulaminu serwisu (online z linku SMS albo w punkcie)
     termsAccepted: data.termsAccepted && data.termsAccepted.at

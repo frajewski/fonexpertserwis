@@ -142,7 +142,7 @@ export default function RepairStatusPage() {
   const history = (repair.history?.length ? repair.history : (repair.createdAt ? [{ date: repair.createdAt, status: STATUS.ACCEPTED }] : []));
   const lastChange = history.length ? history[history.length - 1].date : null;
 
-  const total = (repair.partsCost || 0) + (repair.serviceCost || 0);
+  const total = repair.totalCost ?? ((repair.partsCost || 0) + (repair.serviceCost || 0));
   const canDecide = !!phone || !!token;
   const needsDecision = canDecide && repair.estimateAccepted === null && total > 0 && !cancelled;
   const slot = repair.proposedSlot && status !== STATUS.DELIVERED && !cancelled ? repair.proposedSlot : null;
