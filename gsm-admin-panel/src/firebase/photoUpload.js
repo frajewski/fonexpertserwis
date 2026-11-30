@@ -7,7 +7,7 @@
 //  Zdjęcia od klientów z panelu gsmw leżą osobno w bookingUploads/<uid>/.
 // ============================================================
 
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { ref, uploadBytes, deleteObject } from 'firebase/storage';
 import { storage } from './firebaseConfig';
 import { isOnlineNow, PHOTO_OFFLINE_MESSAGE } from '../network/networkStatus';
 import { devWarn } from '../utils/devLog';
@@ -46,7 +46,8 @@ const compressImageFile = (file) => new Promise((resolve, reject) => {
 // Wspólna ścieżka uploadu dla KAŻDEGO źródła zdjęcia: pliku z <input
 // type="file"> (przeglądarka/PWA) i zdjęcia z natywnego aparatu (Capacitor,
 // zamieniane wcześniej na File w utils/nativeCamera.js). Kompresja → Storage
-// → URL; do Firestore trafia wyłącznie zwrócony URL, nigdy sam obraz.
+// → ścieżka w Storage; do Firestore trafia wyłącznie ścieżka (nie adres URL
+// z tokenem pobrania, który omija reguły), nigdy sam obraz.
 //
 // Bez sieci upload w ogóle nie startuje (czytelny komunikat zamiast
 // kilkuminutowego „Wgrywam…”). Kolejki offline celowo nie ma – w przyszłości
@@ -58,7 +59,7 @@ export const uploadImageToStorage = async (folderPath, file) => {
   const storageRef = ref(storage, `${folderPath}/${fileName}`);
   try {
     await uploadBytes(storageRef, compressedBlob, { contentType: 'image/jpeg' });
-    return await getDownloadURL(storageRef);
+    return storageRef.fullPath;
   } catch (err) {
     // Połączenie zerwane w trakcie wysyłania → zrozumiały komunikat zamiast kodu Firebase
     if (!isOnlineNow() || err?.code === 'storage/retry-limit-exceeded') {
@@ -74,6 +75,7 @@ export const uploadRepairPhotoWeb = (repairId, file) =>
 export const uploadTradePhotoWeb = (phoneId, file) =>
   uploadImageToStorage(`trade/${phoneId}`, file);
 
+// Przyjmuje stary adres URL albo nową ścieżkę – ref() obsługuje obie postaci.
 export const deletePhotoByUrlWeb = async (url) => {
   try {
     const storageRef = ref(storage, url);

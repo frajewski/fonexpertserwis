@@ -26,6 +26,8 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase/firebaseConfig';
 import { statusPillClass } from '../utils/statusPill';
 import AssignCustomer from '../components/AssignCustomer';
+import RepairPhoto from '../components/RepairPhoto';
+import { forgetPhoto } from '../firebase/photoAccess';
 import '../components/AssignCustomer.css';
 import './RepairDetailPage.css';
 import SHOP from '../constants/shopInfo';
@@ -401,6 +403,7 @@ export default function RepairDetailPage() {
     const updated = (repair.repairPhotos || []).filter((_, i) => i !== index);
     await updateRepair(id, { repairPhotos: updated });
     await deletePhotoByUrlWeb(url);
+    forgetPhoto(url);
   };
 
   return (
@@ -938,7 +941,7 @@ export default function RepairDetailPage() {
               <div className="rd-photos">
                 {repair.repairPhotos.map((url, i) => (
                   <div key={i} className="rd-photo-wrap">
-                    <img src={url} alt={`Zdjęcie ${i + 1}`} className="rd-photo" onClick={() => window.open(url, '_blank')} />
+                    <RepairPhoto source={url} alt={`Zdjęcie ${i + 1}`} className="rd-photo" />
                     <button type="button" className="rd-photo-remove" onClick={() => handleRemovePhoto(i, url)}>✕</button>
                   </div>
                 ))}
