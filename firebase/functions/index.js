@@ -170,7 +170,7 @@ async function resolveRepairForDecision({ repairId, phone, token, checkEstimate 
       throw new HttpsError("failed-precondition", "Decyzja o kosztorysie została już zapisana.");
     }
 
-    if (data.status === "Odwołane" || data.status === "Odebrane") {
+    if (data.status === "Anulowane" || data.status === "Odwołane" || data.status === "Odebrane") {
       throw new HttpsError("failed-precondition", "To zlecenie jest już zamknięte.");
     }
 
@@ -515,7 +515,7 @@ exports.rejectEstimateWeb = onCall(
 
       await repairRef.update({
         estimateAccepted: false,
-        status: "Odwołane",
+        status: "Anulowane",
         history: FieldValue.arrayUnion({
           date: new Date().toISOString(),
           status: "Kosztorys odrzucony przez klienta",

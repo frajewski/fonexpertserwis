@@ -649,7 +649,7 @@ export default function RepairDetailPage() {
             {(() => {
               const t = repair.termsAccepted;
               const when = t?.at ? new Date(t.at).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : '';
-              const how = t?.via?.startsWith('online') ? 'online (link z SMS)' : 'w punkcie';
+              const how = t?.via?.startsWith('online') ? 'online' : 'w punkcie';
               return t
                 ? <div className="rd-terms rd-terms-ok">✅ Regulamin zaakceptowany {how} · {when}</div>
                 : <div className="rd-terms rd-terms-no">⚠️ Klient nie zaakceptował jeszcze regulaminu — wyślij SMS „Przyjęcie do serwisu” (zawiera link) albo zaznacz akceptację przy podpisie.</div>;

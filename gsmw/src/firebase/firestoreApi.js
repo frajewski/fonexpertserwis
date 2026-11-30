@@ -123,7 +123,7 @@ export async function acceptEstimate(repairId, phone, token) {
 export async function rejectEstimate(repairId, phone, token) {
   await ensureAnonymousAuth();
   await rejectEstimateWebFn({ repairId, phone: normalizePhone(phone), token: token || undefined });
-  return { id: repairId, estimateAccepted: false, status: 'Odwołane' };
+  return { id: repairId, estimateAccepted: false, status: 'Anulowane' };
 }
 
 // Akceptacja Regulaminu serwisu (wersja, którą klient widział – serwer ją sprawdza)
@@ -222,5 +222,5 @@ export const STATUS = {
   CUSTOMER_WAIT: 'Czeka na klienta',
   READY:      'Gotowe do odbioru',
   DELIVERED:  'Odebrane',
-  CANCELLED:  'Odwołane',
+  CANCELLED:  'Anulowane',
 };
