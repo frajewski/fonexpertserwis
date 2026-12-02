@@ -38,6 +38,7 @@ export function createUseStore({ db, auth, app, getFunctions, httpsCallable }) {
     convertBookingToRepair: dbConvertBookingToRepair,
     addRepairGroup: dbAddRepairGroup,
     getRepairGroup: dbGetRepairGroup,
+    getComplaintsFor: dbGetComplaintsFor,
     updateRepair: dbUpdateRepair,
     deleteRepair: dbDeleteRepair,
     subscribeToRepairs,
@@ -260,6 +261,9 @@ export function createUseStore({ db, auth, app, getFunctions, httpsCallable }) {
 
     // Wszystkie pozycje grupy: najpierw z pamięci (ostatnie 30 dni), a gdy
     // czegoś brakuje – z bazy
+    // Reklamacje do zlecenia – z bazy (oryginał mógł być wydany dawno temu)
+    getComplaintsFor: async (originalRepairId) => dbGetComplaintsFor(originalRepairId),
+
     getRepairGroup: async (groupId) => {
       if (!groupId) return [];
       const local = get().repairs.filter((r) => r.groupId === groupId);

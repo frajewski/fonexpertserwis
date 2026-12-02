@@ -25,6 +25,7 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings, grou
   const priceOf = (r) => (r.partsCost || 0) + (r.serviceCost || 0);
   const total = items ? items.reduce((sum, r) => sum + priceOf(r), 0) : priceOf(repair);
   const orderNumber = items ? repair.groupNumber : (repair.displayNumber || repair.id);
+  const complaint = repair.complaint?.originalRepairId ? repair.complaint : null;
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const trackingUrl = repair.trackingToken
     ? `${SHOP.clientUrl}/?token=${repair.trackingToken}`
@@ -92,7 +93,7 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings, grou
         </div>
         <div class="divider"></div>
 
-        <p class="title">POTWIERDZENIE PRZYJĘCIA URZĄDZENIA</p>
+        <p class="title">${complaint ? 'POTWIERDZENIE PRZYJĘCIA REKLAMACJI' : 'POTWIERDZENIE PRZYJĘCIA URZĄDZENIA'}</p>
         <p class="repairId">NR ZLECENIA: #${orderNumber}</p>
         ${repair.documentType ? `<p class="docType">${repair.documentType === 'Faktura' ? '📄 FAKTURA' : '🧾 PARAGON'}</p>` : ''}
 
@@ -131,7 +132,15 @@ export function buildRepairConfirmationHtml(repair, customer, shopSettings, grou
           <span class="totalValue">${total} zł</span>
         </div>
 
-        ${intakeInfoHtml()}
+        ${complaint ? `
+          <div class="infoBox">
+            <p>Reklamacja do zlecenia nr ${esc(complaint.originalNumber)}</p>
+            <ul>
+              <li>Powód: ${esc(complaint.reason)}${complaint.details ? ` — ${esc(complaint.details)}` : ''}</li>
+              <li>Gwarancja: ${complaint.inWarranty ? `tak, do ${fmtDate(complaint.warrantyEndDate)}` : complaint.warrantyEndDate ? `zakończona ${fmtDate(complaint.warrantyEndDate)}` : 'brak zapisanej w zleceniu'}</li>
+              <li>Data zgłoszenia: ${fmtDate(complaint.reportedAt)}. Odpowiemy najpóźniej do ${fmtDate(complaint.deadlineAt)} (14 dni, §9 Regulaminu serwisu) — SMS-em lub e-mailem.</li>
+            </ul>
+          </div>` : intakeInfoHtml()}
         ${consentLineHtml(serviceTermsText(), repair.termsAccepted)}
 
         <div class="divider"></div>

@@ -190,8 +190,11 @@ export function createFirestoreDb(db) {
     });
   };
 
-  const addRepair = async (repairData, changedBy = null) => {
-    const displayNumber = await nextDisplayNumber();
+  // repairData.displayNumberOverride – numer nadany z góry (reklamacja: „14/2026-R”),
+  // bez zużywania licznika; pole nie trafia do bazy.
+  const addRepair = async (inputData, changedBy = null) => {
+    const { displayNumberOverride, ...repairData } = inputData;
+    const displayNumber = displayNumberOverride || await nextDisplayNumber();
     const nowIso = new Date().toISOString();
     const trackingToken = generateTrackingToken();
     const trackingUrl = `${WEB_PANEL_URL}/?token=${trackingToken}`;
@@ -330,6 +333,13 @@ export function createFirestoreDb(db) {
       created.push({ id: docRef.id, ...repairData, displayNumber, groupId, groupNumber: base, itemIndex: i + 1, itemCount: items.length, trackingToken, trackingUrl, createdAt: fields.createdAt });
     }
     return created;
+  };
+
+  // Reklamacje zgłoszone do danego zlecenia (zlecenia z complaint.originalRepairId)
+  const getComplaintsFor = async (originalRepairId) => {
+    if (!originalRepairId) return [];
+    const snap = await getDocs(query(collection(db, 'repairs'), where('complaint.originalRepairId', '==', originalRepairId)));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
   };
 
   const getRepairGroup = async (groupId) => {
@@ -643,7 +653,7 @@ export function createFirestoreDb(db) {
     getUserById, findWalkInByEmail, adminAlreadyExists, addUser, getCustomers, getWorkers,
     getAllUsers, subscribeToUsers, updateUserRole, updateUser, deleteUser, addWalkInCustomer, mergeWalkInIntoFirebaseAccount,
     // repairs
-    getRepairById, getRepairsByCustomer, addRepair, convertBookingToRepair, addRepairGroup, getRepairGroup, updateRepair, deleteRepair,
+    getRepairById, getRepairsByCustomer, addRepair, convertBookingToRepair, addRepairGroup, getRepairGroup, getComplaintsFor, updateRepair, deleteRepair,
     subscribeToRepairs, getRepairsHistoryPage,
     // phones
     getPhoneById, addPhone, updatePhone, deletePhone, subscribeToPhones,

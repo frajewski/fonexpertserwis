@@ -6,6 +6,7 @@ import { DOCUMENT_TYPE, documentTypeList } from '../constants/documentTypes';
 import { getStaleRepairs } from '../utils/calcProfit';
 import { ScanCodeButton } from '../scanner/ScanButtons';
 import { statusPillClass } from '../utils/statusPill';
+import { isComplaint, daysToDeadline } from '../utils/complaints';
 import './RepairsPage.css';
 
 const STATUS_TONE = {
@@ -385,7 +386,17 @@ export default function RepairsPage() {
                 <tr key={r.id} className={`rp-row ${r.priority ? 'rp-row-priority' : ''}`} onClick={() => navigate(`/zlecenia/${r.id}`)}>
                   <td className="rp-td-mono">#{r.displayNumber || r.id}</td>
                   <td>
-                    <div className="rp-device">{r.priority && <span title="Pilne">🔥 </span>}{r.brand} {r.model}</div>
+                    <div className="rp-device">
+                      {r.priority && <span title="Pilne">🔥 </span>}{r.brand} {r.model}
+                      {isComplaint(r) && (() => {
+                        const d = daysToDeadline(r);
+                        return (
+                          <span className={`rp-badge ${d !== null && d <= 3 ? 'rp-badge-warn' : 'rp-badge-wait'} rp-complaint`}>
+                            REKLAMACJA{d !== null ? ` · ${d > 0 ? `${d} dni` : d === 0 ? 'dziś' : 'po terminie'}` : ''}
+                          </span>
+                        );
+                      })()}
+                    </div>
                     <div className="rp-desc">{r.description}</div>
                   </td>
                   <td>{customer?.name || '—'}</td>

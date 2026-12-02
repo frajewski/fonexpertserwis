@@ -3,6 +3,7 @@ import useStore from '../store/useStore';
 import { getStatsByPeriod, getTopBrands, getTopFaults, filterByMonth, filterDeliveredByMonth, calcRevenue, calcProfit, getRepairPriceStats } from '../utils/calcProfit';
 import { getTopSellingModels, getAvgProfitByBrand, getStalePhones, getMonthlyTradeData, getTradeStatsForMonth, getTradeProfitToday, getTradeProfitThisMonth, getTradeProfitThisYear } from '../utils/calcTradeStats';
 import STATUS from '../constants/statuses';
+import { isComplaint } from '../utils/complaints';
 import './StatsPage.css';
 
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
@@ -76,7 +77,11 @@ export default function StatsPage() {
   const monthRevenue = calcRevenue(monthCompleted);
   const monthProfit = calcProfit(monthCompleted);
   const monthTopBrands = getTopBrands(monthCompleted).slice(0, 5);
-  const monthTopFaults = getTopFaults(monthCompleted);
+  const monthTopFaults = getTopFaults(monthCompleted.filter((r) => !isComplaint(r)));
+  // Reklamacje przyjęte w miesiącu i ich koszt (zwrot albo części przy naprawie gratis)
+  const monthComplaints = monthRepairs.filter(isComplaint);
+  const complaintCost = monthComplaints.reduce((sum, r) => sum + Math.max(0, -(r.serviceCost || 0)), 0);
+  const complaintRate = monthCompleted.length ? Math.round((monthComplaints.length / monthCompleted.length) * 100) : 0;
   const monthTrade = getTradeStatsForMonth(phones, selectedDate.year, selectedDate.month);
 
   // Koszty firmy – liczone TYLKO dla "Ten miesiąc"/"Ten rok"/wybranego
@@ -99,7 +104,7 @@ export default function StatsPage() {
   const tradeProfitThisMonth = getTradeProfitThisMonth(phones);
   const tradeProfitThisYear = getTradeProfitThisYear(phones);
   const topBrands = getTopBrands(completed).slice(0, 5);
-  const topFaults = getTopFaults(completed);
+  const topFaults = getTopFaults(completed.filter((r) => !isComplaint(r)));
 
   const soldPhones = phones.filter((p) => p.status === 'Sprzedany');
   const tradeProfit = soldPhones.reduce((sum, p) => sum + ((p.sellPrice || 0) - (p.buyPrice || 0)), 0);
@@ -138,6 +143,10 @@ export default function StatsPage() {
           <div><span className="st-trade-value">{monthRevenue} zł</span><span className="st-trade-label">Przychód z napraw</span></div>
           <div><span className={`st-trade-value ${monthProfit >= 0 ? 'st-good' : 'st-bad'}`}>{monthProfit >= 0 ? '+' : ''}{monthProfit} zł</span><span className="st-trade-label">Zysk z napraw</span></div>
           <div><span className="st-trade-value st-bad">{expensesSelectedMonth} zł</span><span className="st-trade-label">Koszty firmy</span></div>
+          <div title="Reklamacje przyjęte w tym miesiącu; koszt = zwroty i części przy naprawach gratis (już odjęty od zysku z napraw)">
+            <span className={`st-trade-value ${monthComplaints.length ? 'st-bad' : ''}`}>{monthComplaints.length}{complaintCost ? ` · ${complaintCost} zł` : ''}</span>
+            <span className="st-trade-label">Reklamacje{monthComplaints.length ? ` (${complaintRate}% napraw)` : ''}</span>
+          </div>
         </div>
         <div className="st-trade-stats st-month-summary">
           <div><span className="st-trade-value">{monthTrade.boughtCount}</span><span className="st-trade-label">Telefonów kupionych</span></div>
@@ -212,7 +221,7 @@ export default function StatsPage() {
         </div>
       </div>
 
-      <RepairPriceStats repairs={completed} selectedDate={selectedDate} monthLabel={`${MONTH_NAMES_FULL[selectedDate.month]} ${selectedDate.year}`} />
+      <RepairPriceStats repairs={completed.filter((r) => !isComplaint(r))} selectedDate={selectedDate} monthLabel={`${MONTH_NAMES_FULL[selectedDate.month]} ${selectedDate.year}`} />
 
       <div className="st-row">
         <div className="st-card">

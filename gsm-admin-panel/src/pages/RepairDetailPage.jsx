@@ -1,4 +1,5 @@
 import PartOptions from '../components/PartOptions';
+import ComplaintPanel from '../components/ComplaintPanel';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import useStore from '../store/useStore';
@@ -655,6 +656,8 @@ export default function RepairDetailPage() {
                 : <div className="rd-terms rd-terms-no">⚠️ Klient nie zaakceptował jeszcze regulaminu — wyślij SMS „Przyjęcie do serwisu” (zawiera link) albo zaznacz akceptację przy podpisie.</div>;
             })()}
           </div>
+
+          {isStaff && <ComplaintPanel repair={repair} customer={customer} isAdmin={isAdmin} />}
 
           {isStaff && customer && (customer.phone || customer.email) && (() => {
             const templates = messageTemplates(repair, customer.name || 'Kliencie', inGroup ? group : null);
