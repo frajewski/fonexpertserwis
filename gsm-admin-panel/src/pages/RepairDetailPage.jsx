@@ -1,5 +1,6 @@
 import PartOptions from '../components/PartOptions';
 import ComplaintPanel from '../components/ComplaintPanel';
+import { isFreeComplaint } from '../utils/complaints';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import useStore from '../store/useStore';
@@ -370,6 +371,9 @@ export default function RepairDetailPage() {
       workDescription: workDescriptionInput.trim(),
       usedParts: usedPartsInput,
       ...(costDelta !== 0 ? { partsCost: (repair.partsCost || 0) + costDelta } : {}),
+      // Reklamacja na koszt serwisu: części nie podnoszą ceny dla klienta (zostaje 0 zł),
+      // tylko schodzą z zysku – serviceCost przesuwamy o tę samą różnicę w dół
+      ...(costDelta !== 0 && isFreeComplaint(repair) ? { serviceCost: (repair.serviceCost || 0) - costDelta } : {}),
     });
     setEditingWork(false);
   };

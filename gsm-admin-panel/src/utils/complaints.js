@@ -5,12 +5,15 @@
 //  (14/2026-R, kolejna 14/2026-R2), oznaczone priorytetem, z polem
 //  complaint: {
 //    originalRepairId, originalNumber, originalWork, originalIssuedAt,
-//    warrantyEndDate, inWarranty, reason, details, reportedAt,
+//    warrantyEndDate, inWarranty, originalParts [{name, quantity}],
+//    originalPartsSource, originalPartsInvoice, reason, details, reportedAt,
 //    deadlineAt (+14 dni – §9 regulaminu), decision ('repair' | 'refund' |
 //    'rejected' | null), decisionNote, refundAmount, decidedAt, decidedBy
 //  }
-//  Finanse: zwrot = serviceCost −kwota; naprawa gratis = koszt części
-//  jako partsCost i serviceCost −koszt (łącznie 0 zł dla klienta), więc
+//  Finanse: zwrot = serviceCost −kwota; naprawa gratis = części z „Prace
+//  i części” (i ewentualny koszt spoza magazynu) jako partsCost oraz
+//  serviceCost −koszt (łącznie 0 zł dla klienta) – RepairDetailPage
+//  handleSaveWork lustrzanie odejmuje koszt części w reklamacji, więc
 //  koszt reklamacji sam odejmuje się od zysku w statystykach.
 // ============================================================
 import { COMPANY } from '../constants/shopInfo';
@@ -35,6 +38,10 @@ export const DECISIONS = {
 const fmtDay = (iso) => new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' });
 
 export const isComplaint = (r) => !!r?.complaint?.originalRepairId;
+
+// Reklamacja, w której części są kosztem serwisu (nie ceną dla klienta):
+// wszystko poza decyzją „nieuznana” (wtedy klient płaci za naprawę)
+export const isFreeComplaint = (r) => isComplaint(r) && r.complaint.decision !== 'rejected';
 
 // Dni do terminu odpowiedzi (ujemne = po terminie); null gdy decyzja już jest
 export const daysToDeadline = (r) => {
@@ -75,6 +82,10 @@ export function buildComplaintRepair(original, { reason, details, number }) {
       originalIssuedAt: original.issuedAt || null,
       warrantyEndDate: warrantyEnd,
       inWarranty: !!warrantyEnd && new Date(warrantyEnd) >= now,
+      // Co poszło w oryginalnej naprawie i skąd – do rozliczenia z dostawcą
+      originalParts: (original.usedParts || []).map((p) => ({ name: p.name || '', quantity: p.quantity || 1, fromStock: !!p.partId })),
+      originalPartsSource: original.partsSource || '',
+      originalPartsInvoice: original.partsInvoiceNumber || '',
       reason,
       details: details || '',
       reportedAt: now.toISOString(),
