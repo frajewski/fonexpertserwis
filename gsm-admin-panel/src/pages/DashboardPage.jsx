@@ -169,7 +169,7 @@ export default function DashboardPage() {
       </div>
 
       <SmsGatewayStatus compact />
-      <SmsInbox />
+      {isAdmin && <SmsInbox />}
 
       {alertsCount > 0 && (
         <div className="db-alerts">

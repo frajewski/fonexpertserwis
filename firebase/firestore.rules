@@ -234,8 +234,8 @@ service cloud.firestore {
     // Personel czyta odpowiedzi i oznacza je jako przeczytane; lista
     // wypisanych (STOP) – tylko admin, który może numer z niej usunąć.
     match /smsInbox/{msgId} {
-      allow read: if isStaff();
-      allow update: if isStaff()
+      allow read: if isAdmin();
+      allow update: if isAdmin()
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if isAdmin();
       allow create: if false;
