@@ -113,6 +113,9 @@ export function SmsGatewayStatus({ compact = false }) {
 export function SmsInbox({ max = 8 }) {
   const [items, setItems] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  // Zwijanie zapamiętane na tym urządzeniu
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('smsInboxOpen') !== '0'; } catch { return true; } });
+  const toggle = () => setOpen((v) => { try { localStorage.setItem('smsInboxOpen', v ? '0' : '1'); } catch { /* brak storage */ } return !v; });
   const users = useStore((s) => s.users);
 
   useEffect(() => {
@@ -133,10 +136,14 @@ export function SmsInbox({ max = 8 }) {
 
   return (
     <div className="sg-card sg-inbox">
-      <div className="sg-head">
-        <h2 className="sg-title">Odpowiedzi SMS od klientów {unread > 0 && <span className="sg-badge">{unread} nowe</span>}</h2>
-        {unread > 0 && <button type="button" className="sg-btn" onClick={() => items.filter((m) => !m.read).forEach(markRead)}>Oznacz jako przeczytane</button>}
+      <div className={`sg-head${open ? '' : ' sg-head-closed'}`}>
+        <button type="button" className="sg-toggle" onClick={toggle} aria-expanded={open}>
+          <span className={`sg-chevron${open ? ' sg-chevron-open' : ''}`}>▸</span>
+          <h2 className="sg-title">Odpowiedzi SMS od klientów {unread > 0 && <span className="sg-badge">{unread} nowe</span>}</h2>
+        </button>
+        {open && unread > 0 && <button type="button" className="sg-btn" onClick={() => items.filter((m) => !m.read).forEach(markRead)}>Oznacz jako przeczytane</button>}
       </div>
+      {open && <>
       <ul className="sg-msgs">
         {visible.map((m) => {
           const who = byPhone[digits(m.phone)];
@@ -155,6 +162,7 @@ export function SmsInbox({ max = 8 }) {
         })}
       </ul>
       {items.length > max && <button type="button" className="sg-btn" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Pokaż mniej' : `Pokaż wszystkie (${items.length})`}</button>}
+      </>}
     </div>
   );
 }
