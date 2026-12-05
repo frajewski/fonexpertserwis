@@ -1,0 +1,8 @@
+/* Zadatek / reklamacja w Skupie – reszta stylów z ComplaintPanel.css (cp-*) */
+.te-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.te-label { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+.te-left { justify-content: flex-start; }
+.te-reserved { border: 2px solid var(--accent); }
+.te-complaint { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.te-complaint:first-of-type { border-top: 0; padding-top: 0; }
+@media (max-width: 600px) { .te-row { grid-template-columns: minmax(0, 1fr); } }

@@ -66,7 +66,6 @@ export function buildComplaintRepair(original, { reason, details, number }) {
     screenLock: original.screenLock || '',
     description: `REKLAMACJA do zlecenia ${original.displayNumber}: ${reason}${details ? ` — ${details}` : ''}`,
     status: STATUS.ACCEPTED,
-    priority: true,
     photos: [],
     partsCost: 0,
     serviceCost: 0,

@@ -3,6 +3,14 @@
 
 const STALE_DAYS_DEFAULT = 30;
 
+// Koszt reklamacji sprzedanego telefonu (naprawa / obniżka / strata na
+// wymianie – pole cost w phone.saleComplaints, patrz admin utils/tradeExtras.js)
+export const tradeComplaintCost = (p) =>
+  (p.saleComplaints || []).reduce((s, c) => s + (Number(c.cost) || 0), 0);
+
+// Zysk z jednej sprzedaży po kosztach reklamacji
+export const tradeProfitOf = (p) => (p.sellPrice || 0) - (p.buyPrice || 0) - tradeComplaintCost(p);
+
 // Top modele wg liczby sprzedanych sztuk – [{name: 'Apple iPhone 13', count: 5}, ...]
 export const getTopSellingModels = (phonesArray, limit = 5) => {
   const sold = phonesArray.filter((p) => p.status === 'Sprzedany');
@@ -22,7 +30,7 @@ export const getAvgProfitByBrand = (phonesArray) => {
   const sold = phonesArray.filter((p) => p.status === 'Sprzedany' && p.brand);
   const byBrand = {};
   sold.forEach((p) => {
-    const profit = (p.sellPrice || 0) - (p.buyPrice || 0);
+    const profit = tradeProfitOf(p);
     if (!byBrand[p.brand]) byBrand[p.brand] = { total: 0, count: 0 };
     byBrand[p.brand].total += profit;
     byBrand[p.brand].count += 1;
@@ -56,7 +64,7 @@ export const getMonthlyTradeData = (phonesArray) => {
 
   return Array.from({ length: 12 }, (_, monthIndex) => {
     const monthPhones = soldThisYear.filter((p) => new Date(p.soldAt).getMonth() === monthIndex);
-    const profit = monthPhones.reduce((sum, p) => sum + ((p.sellPrice || 0) - (p.buyPrice || 0)), 0);
+    const profit = monthPhones.reduce((sum, p) => sum + tradeProfitOf(p), 0);
     return { month: MONTH_NAMES[monthIndex], count: monthPhones.length, profit };
   });
 };
@@ -73,7 +81,7 @@ const isInMonth = (iso, year, month) => {
 export const getTradeStatsForMonth = (phonesArray, year, month) => {
   const bought = phonesArray.filter((p) => isInMonth(p.boughtAt, year, month));
   const sold = phonesArray.filter((p) => p.status === 'Sprzedany' && isInMonth(p.soldAt, year, month));
-  const profit = sold.reduce((sum, p) => sum + ((p.sellPrice || 0) - (p.buyPrice || 0)), 0);
+  const profit = sold.reduce((sum, p) => sum + tradeProfitOf(p), 0);
   // Ile realnie wydano na zakup telefonów w tym miesiącu (niezależnie czy
   // dany telefon już się sprzedał, czy jeszcze leży w magazynie)
   const boughtCost = bought.reduce((sum, p) => sum + (p.buyPrice || 0), 0);
@@ -86,7 +94,7 @@ export const getTradeStatsForMonth = (phonesArray, year, month) => {
 // Zysk ze skupu (tylko liczba, do złączenia z zyskiem z napraw w kartach
 // okresów "Dziś"/"Ten miesiąc"/"Ten rok") – liczony po dacie SPRZEDAŻY.
 const calcTradeProfit = (soldPhones) =>
-  soldPhones.reduce((sum, p) => sum + ((p.sellPrice || 0) - (p.buyPrice || 0)), 0);
+  soldPhones.reduce((sum, p) => sum + tradeProfitOf(p), 0);
 
 export const getTradeProfitToday = (phonesArray) => {
   const today = new Date();

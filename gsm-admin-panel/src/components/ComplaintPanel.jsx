@@ -2,7 +2,7 @@
 //  ComplaintPanel.jsx – reklamacje w szczegółach zlecenia (tryb ekspresowy)
 //
 //  • Zlecenie wydane (nie reklamacja): lista reklamacji + „Zgłoś reklamację”
-//    (powód jednym kliknięciem) → nowe zlecenie 14/2026-R z priorytetem.
+//    (powód jednym kliknięciem) → nowe zlecenie 14/2026-R (normalnie w kolejce).
 //  • Zlecenie-reklamacja: do którego zlecenia, gwarancja, termin 14 dni,
 //    decyzja jednym kliknięciem (admin) i gotowy SMS do klienta.
 //  Model danych i teksty SMS: utils/complaints.js

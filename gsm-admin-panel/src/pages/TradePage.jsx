@@ -7,6 +7,8 @@ import tradeSources from '../constants/tradeSources';
 import B2bLinkPanel from './B2bLinkPanel';
 import { ScanImeiButton } from '../scanner/ScanButtons';
 import { failMessage } from '../utils/friendlyError';
+import { tradeProfitOf } from '../utils/calcTradeStats';
+import { isReservationOverdue, openSaleComplaint } from '../utils/tradeExtras';
 import './TradePage.css';
 
 const TONE = {
@@ -314,7 +316,7 @@ export default function TradePage() {
         {filtered.map((p) => {
           const tone = TONE[p.status] || 'neutral';
           const grade = grades.find((g) => g.value === p.grade);
-          const profit = (p.sellPrice || 0) - (p.buyPrice || 0);
+          const profit = tradeProfitOf(p);
           return (
             <div key={p.id} className={`tr-card ${selectedIds.has(p.id) ? 'tr-card-selected' : ''}`} onClick={() => navigate(`/skup/${p.id}`)}>
               <div className="tr-card-top">
@@ -338,6 +340,10 @@ export default function TradePage() {
                 {p.color && <span className="tr-color">{p.color}</span>}
                 {p.b2bListed && <span className="tr-b2b-badge">🏷️ B2B</span>}
                 {p.webListed && p.status !== 'Sprzedany' && <span className="tr-b2b-badge">🌐 Strona</span>}
+                {p.reservation?.status === 'active' && (
+                  <span className={`tr-b2b-badge ${isReservationOverdue(p.reservation) ? 'tr-flag-bad' : ''}`}>🔒 {p.reservation.name.split(' ')[0]} do {new Date(p.reservation.until).toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' })}</span>
+                )}
+                {openSaleComplaint(p) && <span className="tr-b2b-badge tr-flag-bad">⚠️ Reklamacja</span>}
               </div>
 
               {(p.hasIcloudLock || p.hasCarrierLock || p.isReported) && (

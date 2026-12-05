@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import useStore from '../store/useStore';
 import { getStatsByPeriod, getTopBrands, getTopFaults, filterByMonth, filterDeliveredByMonth, calcRevenue, calcProfit, getRepairPriceStats } from '../utils/calcProfit';
-import { getTopSellingModels, getAvgProfitByBrand, getStalePhones, getMonthlyTradeData, getTradeStatsForMonth, getTradeProfitToday, getTradeProfitThisMonth, getTradeProfitThisYear } from '../utils/calcTradeStats';
+import { getTopSellingModels, getAvgProfitByBrand, getStalePhones, getMonthlyTradeData, getTradeStatsForMonth, getTradeProfitToday, getTradeProfitThisMonth, getTradeProfitThisYear, tradeProfitOf } from '../utils/calcTradeStats';
 import STATUS from '../constants/statuses';
 import { isComplaint } from '../utils/complaints';
 import './StatsPage.css';
@@ -107,7 +107,7 @@ export default function StatsPage() {
   const topFaults = getTopFaults(completed.filter((r) => !isComplaint(r)));
 
   const soldPhones = phones.filter((p) => p.status === 'Sprzedany');
-  const tradeProfit = soldPhones.reduce((sum, p) => sum + ((p.sellPrice || 0) - (p.buyPrice || 0)), 0);
+  const tradeProfit = soldPhones.reduce((sum, p) => sum + tradeProfitOf(p), 0);
   const tradeRevenue = soldPhones.reduce((sum, p) => sum + (p.sellPrice || 0), 0);
 
   const topSellingModels = getTopSellingModels(phones, 5);

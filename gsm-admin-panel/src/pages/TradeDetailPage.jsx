@@ -21,6 +21,9 @@ import { stampSignature } from '../signature/signatureData';
 import { printConsignmentAgreement, buildConsignmentAgreementHtml } from '../utils/printConsignmentAgreement';
 import { warrantyPeriods, calcWarrantyEndDate } from '../constants/warrantyPeriods';
 import { PAYMENT_METHODS, PAYMENT_ICONS } from '../constants/paymentMethods';
+import { TradeReservation, TradeSaleComplaints } from '../components/TradeExtras';
+import { activeReservation, closeReservationPatch } from '../utils/tradeExtras';
+import { tradeComplaintCost, tradeProfitOf } from '../utils/calcTradeStats';
 import './TradeDetailPage.css';
 
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
@@ -78,7 +81,9 @@ export default function TradeDetailPage() {
   }
 
   const grade = grades.find((g) => g.value === phone.grade);
-  const profit = (phone.sellPrice || 0) - (phone.buyPrice || 0);
+  const profit = tradeProfitOf(phone);
+  const complaintCost = tradeComplaintCost(phone);
+  const reservation = activeReservation(phone);
 
   const handleStatusChange = async (newStatus) => {
     await updatePhone(id, { status: newStatus });
@@ -101,9 +106,12 @@ export default function TradeDetailPage() {
   };
 
   const handleSetSellPrice = async () => {
-    const price = parseFloat(sellPriceInput) || 0;
+    const price = parseFloat(sellPriceInput) || reservation?.price || 0;
+    if (reservation && price < (reservation.amount || 0)) { alert('Cena sprzedaży jest niższa niż wpłacony zadatek.'); return; }
     const soldAt = new Date().toISOString();
     await updatePhone(id, {
+      // Zadatek/zaliczka zalicza się na cenę, rezerwacja trafia do historii
+      ...(reservation ? { ...closeReservationPatch(phone, 'completed'), depositApplied: reservation.amount || 0, depositKind: reservation.kind } : {}),
       sellPrice: price,
       status: TRADE_STATUS.SOLD,
       soldAt,
@@ -557,6 +565,9 @@ export default function TradeDetailPage() {
             </div>
           )}
 
+          {!editing && <TradeReservation phone={phone} currentUser={currentUser} />}
+          {!editing && <TradeSaleComplaints phone={phone} isAdmin={isAdmin} currentUser={currentUser} />}
+
           {isAdmin && !editing && (
             <div className="td-card">
               <h2 className="td-section-title">Finanse</h2>
@@ -570,13 +581,18 @@ export default function TradeDetailPage() {
               {phone.status === TRADE_STATUS.SOLD ? (
                 <>
                   <div className="td-cost-row"><span>Cena sprzedaży</span><span>{phone.sellPrice || 0} zł</span></div>
+                  {phone.depositApplied > 0 && <div className="td-cost-row"><span>w tym {phone.depositKind || 'zadatek'}</span><span>{phone.depositApplied} zł</span></div>}
+                  {complaintCost > 0 && <div className="td-cost-row"><span>Koszt reklamacji</span><span>−{complaintCost} zł</span></div>}
                   <div className={`td-cost-row td-cost-total ${profit >= 0 ? 'td-profit-good' : 'td-profit-bad'}`}>
                     <span>Zysk</span><span>{profit >= 0 ? '+' : ''}{profit} zł</span>
                   </div>
                 </>
               ) : (
                 <div className="td-sell-form">
-                  <input className="td-input" placeholder="Cena sprzedaży (zł)" value={sellPriceInput} onChange={(e) => setSellPriceInput(e.target.value)} />
+                  {reservation && (
+                    <p className="td-web-hint">🔒 {reservation.name}: {reservation.kind} {reservation.amount} zł zaliczy się na cenę{reservation.price ? ` – do dopłaty ${Math.max(0, (parseFloat(sellPriceInput) || reservation.price) - reservation.amount)} zł` : ''}.</p>
+                  )}
+                  <input className="td-input" placeholder={reservation?.price ? `Cena sprzedaży (uzgodniona ${reservation.price} zł)` : 'Cena sprzedaży (zł)'} value={sellPriceInput} onChange={(e) => setSellPriceInput(e.target.value)} />
                   <div className="td-warranty-picker">
                     <span className="td-warranty-picker-label">Gwarancja dla kupującego:</span>
                     <div className="td-warranty-options">
